@@ -1,0 +1,152 @@
+# tv_match_analysis_tennis
+
+Pipeline en Python para analizar videos de partidos de tenis profesionales grabados como una transmisión de televisión: cámara alta y cancha completa. El objetivo es quedarse con esos planos, estimar la cancha, seguir a los dos jugadores y a la pelota, y armar un reporte. Las velocidades, la mini-cancha con posiciones y el mapa de calor solo se publican si la cancha pasa una compuerta de validez.
+
+Sirve para estudiar el problema y para generar material. No es un producto para el celular ni corre en el navegador. No forma parte de Tenis Vision: es un proyecto aparte, y solo reutiliza ideas (la compuerta, la separación de planos), nunca código ni pesos con una licencia incompatible.
+
+## Arquitectura
+
+```mermaid
+flowchart LR
+  entrada[Archivo o enlace] --> ingest
+  ingest --> shots[Planos]
+  shots --> court[Cancha y compuerta]
+  court --> players[Jugadores]
+  court --> ball[Pelota]
+  players --> pose[Pose opcional]
+  ball --> report[Reporte]
+  pose --> report
+  players --> report
+  court --> report
+```
+
+Cada etapa escribe en `runs/<run_id>/<etapa>/` (JSONL o, con el extra `parquet`, Parquet) más un `meta.json`. La configuración ya resuelta queda en `config.resolved.json`. La clave de Roboflow no se guarda. Si una etapa ya está completa, `tvma run --from <etapa> --run-id <id>` la rehace y también las siguientes.
+
+| Etapa | Qué hace ahora |
+| --- | --- |
+| `ingest` | Abre un archivo local. Con el extra `youtube`, intenta un enlace vía yt-dlp y, si el archivo existe, no lo trata como URL. |
+| `shots` | PySceneDetect más una heurística de color y líneas. Solo pasan los planos de cámara alta. |
+| `court` | Placeholder de 14 puntos con líneas de OpenCV. La compuerta mide si esos puntos caen sobre la pintura. Si no pasa, no hay homografía. |
+| `players` | Blobs oscuros de ejemplo, ByteTrack (supervision, MIT) y un jugador por lado de la red. Sin ids fijos. |
+| `ball` | Placeholder amarillo, cliente HTTP de Roboflow Inference, o RF-DETR si se instala aparte. |
+| `pose` | Apagada por defecto. MediaPipe o RTMPose con el extra `pose`. |
+| `report` | JSON, PNG de mini-cancha y, solo con calibración válida, mapa de calor y velocidades. |
+
+Los 14 puntos usan las medidas ITF: 23,77 m de largo, 10,97 m de dobles, 8,23 m de individuales y 6,40 m del saque a la red. El origen está en el centro de la red.
+
+## Uso local con uv
+
+Hace falta Python 3.12 y [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync --group dev
+cp .env.example .env
+mkdir -p data/videos data/salidas
+uv run tvma doctor
+uv run tvma smoke
+uv run tvma run --config configs/default.yaml --input data/videos/rally.avi
+uv run tvma report <run_id> --runs-dir runs
+```
+
+Una etapa suelta, cuando las anteriores ya están en el run:
+
+```bash
+uv run tvma stage --config configs/default.yaml --run-id <run_id> --stage court --input data/videos/rally.avi
+```
+
+Reanudar desde la cancha:
+
+```bash
+uv run tvma run --config configs/default.yaml --input data/videos/rally.avi --from court --run-id <run_id>
+```
+
+Extras, todos sin torch:
+
+```bash
+uv sync --extra youtube    # yt-dlp
+uv sync --extra pose       # MediaPipe, rtmlib, onnxruntime
+uv sync --extra ui         # Gradio; luego: uv run python ui/app.py
+uv sync --extra parquet    # pyarrow
+uv sync --extra gpu        # no instala torch; reserva el grupo
+```
+
+Torch se instala aparte, desde el índice oficial, para no mezclarlo con el lock ni con una rueda de CUDA por accidente:
+
+```bash
+uv pip install torch --index-url https://download.pytorch.org/whl/cpu
+# o, en una máquina con CUDA 12.x:
+uv pip install torch --index-url https://download.pytorch.org/whl/cu126
+```
+
+El código de GPU solo pregunta `torch.cuda.is_available()`. No hay llamadas propias de un proveedor.
+
+El tablero escucha en `127.0.0.1:7860`.
+
+## Docker
+
+Los dos targets usan `python:3.12-slim`. `base` instala ffmpeg y `libglib2.0-0` (o `libglib2.0-0t64` en Debian 13), crea el usuario `app` y deja `/cache` para los pesos. `deps-cpu` y `deps-gpu` instalan el lock (sin torch) y después torch desde `TORCH_INDEX`. El código se copia al final, en `runtime-cpu` y `runtime-gpu`.
+
+```bash
+mkdir -p data/videos data/salidas
+chmod a+rwx data/salidas
+docker build --target runtime-cpu -t tv-match-analysis-tennis:cpu .
+docker run --rm tv-match-analysis-tennis:cpu doctor
+docker run --rm tv-match-analysis-tennis:cpu smoke
+```
+
+Con Compose, el perfil elige el target. El volumen con nombre `tvma-weights` está montado en `/cache` (`TORCH_HOME`, `HF_HOME` y la caché de Roboflow). Los videos entran solo de lectura y las salidas van a `./data/salidas`.
+
+```bash
+docker compose --profile cpu build
+docker compose --profile cpu run --rm cpu doctor
+docker compose --profile cpu run --rm cpu run \
+  --config /app/configs/default.yaml \
+  --input /data/videos/rally.avi
+
+docker compose --profile gpu build
+docker compose --profile gpu run --rm gpu doctor
+```
+
+El perfil `gpu` reserva dispositivos NVIDIA. Para otro índice cu12x:
+
+```bash
+TORCH_INDEX=https://download.pytorch.org/whl/cu124 docker compose --profile gpu build
+```
+
+La imagen no lleva videos, ni `data/`, ni pesos (`.pt`, `.pth`, `.onnx`). Los secretos salen de `.env` o de un secret de Compose; no van en el Dockerfile. El proceso escribe logs a stdout y usa el código 0 cuando termina bien, 1 cuando falla una etapa y 2 cuando la configuración o los argumentos están mal. No hay Kubernetes: cada corrida es independiente y se configura por entorno.
+
+## Dónde correr con GPU
+
+En CPU el análisis de un partido no es práctico. Para una pasada larga:
+
+- **Modal** o **RunPod**, con la imagen `runtime-gpu` ya construida. No hace falta publicarla en un registro para probarla en local; subirla a `ghcr.io/mrturizo` queda pendiente de la aprobación de Martín.
+- **Google Colab**, para experimentos cortos: el mismo paquete con `uv` o `pip`, torch de CUDA del entorno, y un clip chico en el disco de la sesión. Colab no sustituye el pipeline empaquetado.
+
+## Licencias
+
+El código de este repositorio es Apache-2.0. Las dependencias de Python tienen que ser compatibles (Apache-2.0, MIT, BSD, Unlicense y equivalentes). No entran Ultralytics, YOLOv8 ni YOLO11 (AGPL), ni pesos de solo investigación, ni código sin licencia. El detalle de cada modelo y de cada peso está en [MODELS.md](MODELS.md).
+
+En cada pull request, CI corre `pip-licenses` y falla si aparece GPL o AGPL. LGPL no dispara ese fallo. La imagen instala el paquete Debian `ffmpeg` como herramienta del sistema para leer video; no se vende ni se reempaqueta su código.
+
+## Derechos sobre los videos de televisión
+
+Los partidos de TV no se versionan, no se suben al repositorio y no se copian dentro de la imagen. `data/` está fuera de git. Quien corra el pipeline necesita derecho a usar el archivo que le pasa, o un clip propio o sintético. `tvma smoke` genera una cancha dibujada y no descarga nada.
+
+YouTube a menudo bloquea la descarga desde un servidor. Por eso la entrada principal es un archivo local; el enlace es opcional y puede fallar sin tumbar el resto del diseño.
+
+## Qué está simulado
+
+El detector de cancha por líneas, el de jugadores por manchas oscuras y el de pelota por color amarillo son placeholders para poder probar la compuerta y el reporte. No son los modelos de un partido real. El cliente de Roboflow y RF-DETR están conectados, pero no traen pesos: el modelo de pelota se elige con `ROBOFLOW_MODEL_ID` o con `RFDETR_CHECKPOINT`. La pose viene apagada hasta que se instalen el extra y un ONNX o un `.task` con licencia compatible.
+
+## Desarrollo
+
+```bash
+uv sync --frozen --all-extras --group dev
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+uv run pytest
+uv run python scripts/check_licenses.py
+```
+
+`pytest -m "not slow and not gpu"` es lo que corre CI. El marcador `slow` alarga el clip sintético. El marcador `gpu` solo corre si hay CUDA.

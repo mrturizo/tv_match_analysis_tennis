@@ -1,0 +1,58 @@
+# Perfiles cpu y gpu sobre el mismo servicio. Sin perfil no arranca nada.
+# Secretos: archivo .env (no versionado) o, si se prefiere, un secret de Compose.
+# No hay estado en la imagen: las salidas van a ./data/salidas y los pesos a /cache.
+
+x-app: &app
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    TVMA_RUNS_DIR: /data/salidas
+    TORCH_HOME: /cache/torch
+    HF_HOME: /cache/huggingface
+    HUGGINGFACE_HUB_CACHE: /cache/huggingface
+    MODEL_CACHE_DIR: /cache/roboflow
+    PYTHONUNBUFFERED: "1"
+  volumes:
+    - weights:/cache
+    - ./data/videos:/data/videos:ro
+    - ./data/salidas:/data/salidas
+  working_dir: /app
+  restart: "no"
+  init: true
+
+services:
+  cpu:
+    <<: *app
+    profiles: ["cpu"]
+    image: tv-match-analysis-tennis:cpu
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime-cpu
+      args:
+        TORCH_INDEX: ${TORCH_INDEX:-https://download.pytorch.org/whl/cpu}
+    command: ["doctor"]
+
+  gpu:
+    <<: *app
+    profiles: ["gpu"]
+    image: tv-match-analysis-tennis:gpu
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime-gpu
+      args:
+        TORCH_INDEX: ${TORCH_INDEX:-https://download.pytorch.org/whl/cu126}
+    command: ["doctor"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+volumes:
+  weights:
+    name: tvma-weights

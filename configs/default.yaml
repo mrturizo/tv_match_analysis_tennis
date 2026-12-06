@@ -1,0 +1,38 @@
+# Corrida por defecto. Las claves y los id de modelo viven en el entorno, no aquí.
+runs_dir: runs
+artifact_format: jsonl
+
+ingest:
+  allow_youtube: true
+
+shots:
+  scene_threshold: 27.0
+  cut_max_s: 0.4
+  court_color_min: 0.25
+  line_ratio_min: 0.003
+  closeup_center_max: 0.5
+  closeup_color_max: 0.18
+
+court:
+  detector: opencv_lines
+  gate_threshold: 0.55
+  sample_radius: 3
+  min_span_px: 40
+  sample_every: 5
+
+players:
+  detector: placeholder
+  tracker: bytetrack
+
+ball:
+  detector: placeholder
+  confidence: 0.4
+  timeout_s: 20
+
+pose:
+  enabled: false
+  backend: placeholder
+
+report:
+  max_speed_kmh: 250
+  max_gap_s: 0.5
