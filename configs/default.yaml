@@ -1,0 +1,51 @@
+# Corrida por defecto. Las claves y los id de modelo viven en el entorno, no aquí.
+runs_dir: runs
+artifact_format: jsonl
+
+ingest:
+  allow_youtube: true
+
+shots:
+  scene_threshold: 27.0
+  cut_max_s: 0.4
+  court_color_min: 0.25
+  line_ratio_min: 0.003
+  closeup_center_max: 0.5
+  closeup_color_max: 0.18
+
+court:
+  detector: opencv_lines
+  gate_threshold: 0.55
+  sample_radius: 3
+  min_span_px: 40
+  sample_every: 5
+
+players:
+  detector: placeholder
+  tracker: bytetrack
+
+ball:
+  detector: placeholder
+  confidence: 0.4
+  timeout_s: 20
+
+pose:
+  enabled: false
+  backend: placeholder
+
+# Heurísticas de piques. No son un modelo entrenado.
+# safe_margin_m: margen mínimo a líneas de sencillos para un pique seguro.
+# deep_min_depth_m: profundidad a partir de la línea de saque (6,40 m de la red).
+# short_max_depth_m: por debajo de esta profundidad el pique se considera corto.
+bounces:
+  detector: heuristic
+  smooth_window: 1
+  min_separation_frames: 4
+  min_prominence_px: 4.0
+  safe_margin_m: 0.75
+  deep_min_depth_m: 6.40
+  short_max_depth_m: 4.0
+
+report:
+  max_speed_kmh: 250
+  max_gap_s: 0.5

@@ -1,0 +1,32 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Instalar el proyecto y los extras
+        run: uv sync --frozen --all-extras --group dev
+      - name: Ruff
+        run: uv run ruff check .
+      - name: Formato
+        run: uv run ruff format --check .
+      - name: Mypy estricto en core
+        run: uv run mypy
+      - name: Pytest
+        run: uv run pytest -m "not slow and not gpu"
+      - name: Licencias
+        run: uv run python scripts/check_licenses.py
