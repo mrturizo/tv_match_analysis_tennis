@@ -167,6 +167,7 @@ def run_report(
         samples,
         max_kmh=config.max_speed_kmh,
         max_gap_s=config.max_gap_s,
+        bounce_count=len(bounce_events) if metrics else 0,
     )
     feet = player_points_m(tracks, courts) if metrics else []
     ball_xy = [(sample[1], sample[2]) for sample in samples] if metrics else []

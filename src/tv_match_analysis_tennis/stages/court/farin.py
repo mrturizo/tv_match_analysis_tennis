@@ -26,6 +26,7 @@ from tv_match_analysis_tennis.core.geometry import (
 )
 from tv_match_analysis_tennis.core.homography import estimate_homography, project_points
 from tv_match_analysis_tennis.core.types import Point2D
+from tv_match_analysis_tennis.stages.court.gate import court_geometry_ok
 
 Mask = NDArray[np.uint8]
 FloatArray = NDArray[np.float64]
@@ -113,7 +114,7 @@ def farin_line_mask(
     if use_structure:
         mask &= _line_structure_mask(gray)
     cleaned = _reject_thick_components(mask.astype(np.uint8) * 255, max_line_width)
-    return cleaned
+    return _reject_dense_clutter(cleaned, gray_u8)
 
 
 def _line_structure_mask(gray: Gray) -> NDArray[np.bool_]:
@@ -131,6 +132,27 @@ def _line_structure_mask(gray: Gray) -> NDArray[np.bool_]:
     # En una línea recta un autovalor es grande y el otro chico. En un logo
     # relleno o en textura 2D los dos son parecidos.
     return lambda1 > 4.0 * np.maximum(lambda2, 1e-3)
+
+
+def _reject_dense_clutter(mask: Mask, gray_u8: NDArray[np.uint8]) -> Mask:
+    """Tira zonas de texto o logo denso. Una línea de cancha es localmente rala."""
+
+    if not np.any(mask):
+        return mask
+    binary = (mask > 0).astype(np.float32)
+    density = cv2.boxFilter(binary, ddepth=-1, ksize=(21, 21), normalize=True)
+    edges = cv2.Canny(gray_u8, 80, 160)
+    clutter = cv2.boxFilter(
+        (edges > 0).astype(np.float32),
+        ddepth=-1,
+        ksize=(21, 21),
+        normalize=True,
+    )
+    cleaned = mask.copy()
+    # Un cruce de líneas de cancha es denso pero poco texturizado. El texto de
+    # una valla combina muchos píxeles blancos con muchos bordes cortos.
+    cleaned[(density > 0.40) | ((clutter > 0.16) & (density > 0.12))] = 0
+    return cleaned
 
 
 def _reject_thick_components(mask: Mask, max_line_width: int) -> Mask:
@@ -207,12 +229,14 @@ def extract_court_lines(
 ) -> tuple[list[ImageLine], list[ImageLine]]:
     """Hough probabilístico, fusión de colineales y separación horizontal/vertical."""
 
+    height, width = mask.shape[:2]
+    min_length = max(28, int(0.08 * min(width, height)))
     segments = cv2.HoughLinesP(
         mask,
         rho=1,
         theta=np.pi / 180.0,
         threshold=40,
-        minLineLength=28,
+        minLineLength=min_length,
         maxLineGap=12,
     )
     raw: list[ImageLine] = []
@@ -236,8 +260,14 @@ def extract_court_lines(
             merged.append(line)
     ys, xs = np.nonzero(mask)
     refined = [_refine_line(line, ys, xs) for line in merged]
-    horizontal = [line for line in refined if _is_horizontal(line)]
-    vertical = [line for line in refined if not _is_horizontal(line)]
+    min_horizontal = 0.12 * float(width)
+    min_vertical = 0.10 * float(height)
+    horizontal = [
+        line for line in refined if _is_horizontal(line) and line.length >= min_horizontal
+    ]
+    vertical = [
+        line for line in refined if (not _is_horizontal(line)) and line.length >= min_vertical
+    ]
     horizontal.sort(key=_horizontal_key)
     vertical.sort(key=_vertical_key)
     return horizontal[:max_lines], vertical[:max_lines]
@@ -296,12 +326,13 @@ def _quad_is_plausible(points: FloatArray, width: int, height: int) -> bool:
         return False
     span_x = float(outer[:, 0].max() - outer[:, 0].min())
     span_y = float(outer[:, 1].max() - outer[:, 1].min())
-    if span_x < 40.0 or span_y < 40.0:
-        return False
     if span_x > 3.0 * width or span_y > 3.0 * height:
         return False
     contour = outer.astype(np.float32).reshape(-1, 1, 2)
-    return bool(cv2.isContourConvex(contour))
+    if not bool(cv2.isContourConvex(contour)):
+        return False
+    labeled = tuple(Point2D(float(x), float(y)) for x, y in points)
+    return court_geometry_ok(labeled, width, height)
 
 
 def _fit_from_lines(

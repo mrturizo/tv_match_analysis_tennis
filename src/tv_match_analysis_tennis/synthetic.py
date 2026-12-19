@@ -116,6 +116,55 @@ def render_broadcast_court(
     return paint_broadcast_overlays(image), points
 
 
+def paint_ad_board_banners(frame: Frame) -> Frame:
+    """Vallas densas tipo Heineken/OPEL en la franja superior del cuadro."""
+
+    painted = frame.copy()
+    height, width = painted.shape[:2]
+    # La franja queda por encima de la línea de fondo lejana de la cancha sintética.
+    far_baseline_y = int(round(50.0 * height / 360.0))
+    top = max(int(height * 0.02), 6)
+    bottom = max(top + 28, far_baseline_y - 12)
+    painted[top:bottom, :] = (18, 18, 18)
+    band = bottom - top
+    labels = ("HEINEKEN", "OPEL", "HEINEKEN", "OPEL")
+    slot = width // len(labels)
+    for index, label in enumerate(labels):
+        x0 = index * slot + 12
+        cv2.putText(
+            painted,
+            label,
+            (x0, top + int(band * 0.68)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            max(width / 900.0, 0.7),
+            (255, 255, 255),
+            max(int(width / 480), 2),
+            cv2.LINE_8,
+        )
+        cv2.rectangle(
+            painted,
+            (x0 - 6, top + 4),
+            (x0 + slot - 24, top + band - 4),
+            (240, 240, 240),
+            2,
+            cv2.LINE_8,
+        )
+    return painted
+
+
+def render_hd_broadcast_court() -> tuple[Frame, tuple[Point2D, ...]]:
+    """Cuadro 1080p con cancha completa y vallas publicitarias densas arriba."""
+
+    image, points = render_court(1920, 1080)
+    return paint_ad_board_banners(paint_broadcast_overlays(image)), points
+
+
+def render_hd_ad_boards_only() -> Frame:
+    """1080p sin cancha: solo color de fondo y vallas blancas."""
+
+    return paint_ad_board_banners(render_blank(1920, 1080))
+
+
 # Piques del clip sintético, en metros. Entre piques la pelota sube en imagen.
 _BOUNCE_MARKS: tuple[tuple[int, float, float], ...] = (
     (5, 0.2, -10.2),
