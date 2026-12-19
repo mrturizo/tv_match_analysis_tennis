@@ -12,6 +12,8 @@ CASES = [
     ("GNU General Public License v3 (GPLv3)", True),
     ("GNU Affero General Public License v3", True),
     ("AGPL-3.0-only", True),
+    ("Platform Model License 1.0", True),
+    ("PML-1.0", True),
     ("GNU Lesser General Public License v3", False),
     ("LGPL-2.1-only", False),
     ("LGPLv3", False),
@@ -32,4 +34,6 @@ def test_forbidden_licenses() -> None:
 
 def test_banned_distributions() -> None:
     assert is_banned_distribution("Ultralytics")
+    assert is_banned_distribution("rfdetr_plus")
     assert not is_banned_distribution("supervision")
+    assert not is_banned_distribution("rfdetr")

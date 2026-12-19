@@ -1,1 +1,1 @@
-"""Jugadores: detección placeholder, ByteTrack y un jugador por lado de la red."""
+"""Jugadores: RF-DETR o placeholder, ByteTrack y un jugador por lado de la red."""

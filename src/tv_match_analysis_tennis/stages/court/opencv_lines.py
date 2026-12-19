@@ -13,6 +13,7 @@ from tv_match_analysis_tennis.core.geometry import outer_world_array, world_poin
 from tv_match_analysis_tennis.core.homography import estimate_homography, project_points
 from tv_match_analysis_tennis.core.registry import Registry
 from tv_match_analysis_tennis.core.types import Point2D
+from tv_match_analysis_tennis.stages.court.farin import farin_factory
 from tv_match_analysis_tennis.stages.court.protocol import CourtDetector
 
 Mask = NDArray[np.uint8]
@@ -109,8 +110,15 @@ def _factory(_config: CourtConfig) -> OpenCVLineCourtDetector:
 
 
 def court_detector_registry() -> Registry[CourtDetector, CourtConfig]:
-    """Registro de detectores de cancha. Hoy solo está el placeholder de líneas."""
+    """Registro de detectores de cancha.
+
+    ``farin`` es el ajuste real. ``placeholder``, ``synthetic`` y
+    ``opencv_lines`` dejan el detector rápido de las pruebas.
+    """
 
     registry: Registry[CourtDetector, CourtConfig] = Registry()
     registry.register("opencv_lines", _factory)
+    registry.register("placeholder", _factory)
+    registry.register("synthetic", _factory)
+    registry.register("farin", farin_factory)
     return registry

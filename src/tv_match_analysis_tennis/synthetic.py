@@ -52,6 +52,70 @@ def render_blank(width: int = 640, height: int = 360) -> Frame:
     return image
 
 
+def paint_broadcast_overlays(frame: Frame) -> Frame:
+    """Pega logos, marcador, vallas y bandas negras de una transmisión."""
+
+    painted = frame.copy()
+    height, width = painted.shape[:2]
+    painted[0:18, :] = (0, 0, 0)
+    painted[height - 16 : height, :] = (0, 0, 0)
+    cv2.rectangle(painted, (8, 24), (118, 62), (255, 255, 255), -1, cv2.LINE_8)
+    cv2.putText(
+        painted,
+        "#LaPrimeraDavis",
+        (12, 48),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.38,
+        (20, 20, 20),
+        1,
+        cv2.LINE_8,
+    )
+    cv2.rectangle(painted, (width - 78, 26), (width - 10, 70), (0, 220, 255), -1, cv2.LINE_8)
+    cv2.putText(
+        painted,
+        "tdp",
+        (width - 68, 56),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.7,
+        (20, 20, 20),
+        2,
+        cv2.LINE_8,
+    )
+    cv2.rectangle(painted, (width - 150, 78), (width - 12, 118), (30, 30, 30), -1, cv2.LINE_8)
+    cv2.putText(
+        painted,
+        "6-4  3-2",
+        (width - 142, 104),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.45,
+        (240, 240, 240),
+        1,
+        cv2.LINE_8,
+    )
+    cv2.rectangle(painted, (0, height - 48), (width, height - 16), (20, 20, 160), -1, cv2.LINE_8)
+    cv2.putText(
+        painted,
+        "PUBLICIDAD",
+        (18, height - 26),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.55,
+        (255, 255, 255),
+        2,
+        cv2.LINE_8,
+    )
+    return painted
+
+
+def render_broadcast_court(
+    width: int = 640,
+    height: int = 360,
+) -> tuple[Frame, tuple[Point2D, ...]]:
+    """Cancha sintética con logos y marcador de TV."""
+
+    image, points = render_court(width, height)
+    return paint_broadcast_overlays(image), points
+
+
 # Piques del clip sintético, en metros. Entre piques la pelota sube en imagen.
 _BOUNCE_MARKS: tuple[tuple[int, float, float], ...] = (
     (5, 0.2, -10.2),

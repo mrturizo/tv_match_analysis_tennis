@@ -7,6 +7,7 @@ pasa el umbral, el llamador no debe calcular ni guardar una homografía.
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+import cv2
 import numpy as np
 from numpy.typing import NDArray
 
@@ -68,6 +69,8 @@ def evaluate_gate(
     xs = [point.x for point in points]
     ys = [point.y for point in points]
     span_ok = (max(xs) - min(xs) >= min_span_px) and (max(ys) - min(ys) >= min_span_px)
+    if not _outer_quad_convex(points):
+        return GateResult(False, 0.0, 0, 0, threshold)
     samples: list[tuple[float, float]] = []
     for start_index, end_index in segments:
         samples.extend(_segment_samples(points[start_index], points[end_index], sample_step))
@@ -76,3 +79,20 @@ def evaluate_gate(
     support = float(on_line) / float(sampled) if sampled else 0.0
     passed = span_ok and sampled > 0 and support >= threshold
     return GateResult(passed, support, sampled, on_line, threshold)
+
+
+def _outer_quad_convex(points: Sequence[Point2D]) -> bool:
+    """El cuadrilátero de dobles tiene que ser convexo y no degenerado."""
+
+    outer = np.array(
+        [
+            [points[0].x, points[0].y],
+            [points[1].x, points[1].y],
+            [points[3].x, points[3].y],
+            [points[2].x, points[2].y],
+        ],
+        dtype=np.float32,
+    )
+    if not np.isfinite(outer).all():
+        return False
+    return bool(cv2.isContourConvex(outer.reshape(-1, 1, 2)))

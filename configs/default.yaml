@@ -1,4 +1,5 @@
 # Corrida por defecto. Las claves y los id de modelo viven en el entorno, no aquí.
+# tvma smoke y CI pisan estos backends con placeholder/synthetic para no bajar pesos.
 runs_dir: runs
 artifact_format: jsonl
 
@@ -14,20 +15,33 @@ shots:
   closeup_color_max: 0.18
 
 court:
-  detector: opencv_lines
+  detector: farin
   gate_threshold: 0.55
+  min_line_support: 0.55
   sample_radius: 3
   min_span_px: 40
   sample_every: 5
+  tau_w: 8
+  tau_l: 128
+  tau_d: 20
+  max_line_width: 12
+  max_reprojection_px: 12
+  temporal_smooth: 0.65
 
 players:
-  detector: placeholder
+  detector: rfdetr
   tracker: bytetrack
+  model_size: nano
+  confidence: 0.4
+  court_margin_m: 2.5
 
 ball:
-  detector: placeholder
+  detector: motion
+  backend: motion
   confidence: 0.4
   timeout_s: 20
+  model_size: nano
+  # weights_path: /cache/rfdetr-ball-nano.pth
 
 pose:
   enabled: false

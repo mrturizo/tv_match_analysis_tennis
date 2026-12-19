@@ -28,9 +28,9 @@ Cada etapa escribe en `runs/<run_id>/<etapa>/` (JSONL o, con el extra `parquet`,
 | --- | --- |
 | `ingest` | Abre un archivo local. Con el extra `youtube`, intenta un enlace vía yt-dlp y, si el archivo existe, no lo trata como URL. |
 | `shots` | PySceneDetect más una heurística de color y líneas. Solo pasan los planos de cámara alta. |
-| `court` | Placeholder de 14 puntos con líneas de OpenCV. La compuerta mide si esos puntos caen sobre la pintura. Si no pasa, no hay homografía. |
-| `players` | Blobs oscuros de ejemplo, ByteTrack (supervision, MIT) y un jugador por lado de la red. Sin ids fijos. |
-| `ball` | Placeholder amarillo, cliente HTTP de Roboflow Inference, o RF-DETR si se instala aparte. |
+| `court` | Farin (2004): líneas finas, Hough y ajuste al modelo ITF de 14 puntos. `placeholder` / `synthetic` dejan el detector rápido de pruebas. La compuerta exige soporte, reproyección y un cuadrilátero convexo. |
+| `players` | RF-DETR Nano Apache-2.0 (clase `person`) o torchvision, ByteTrack (supervision, MIT) y un jugador por lado de la red. El placeholder sigue para smoke y CI. |
+| `ball` | Detector `motion` sin pesos (diferencia temporal, logos estáticos fuera, Kalman). `rfdetr` acepta un checkpoint local Apache-2.0. Placeholder para smoke. |
 | `pose` | Apagada por defecto. MediaPipe o RTMPose con el extra `pose`. |
 | `bounces` | Inflexión vertical de la pelota. Solo publica piques si la compuerta de cancha pasó en ese cuadro. Proyecta a metros y clasifica margen y profundidad. |
 | `report` | JSON, PNG de mini-cancha y, solo con calibración válida, mapa de calor, velocidades y `bounce_map.png`. |
@@ -137,9 +137,17 @@ Los partidos de TV no se versionan, no se suben al repositorio y no se copian de
 
 YouTube a menudo bloquea la descarga desde un servidor. Por eso la entrada principal es un archivo local; el enlace es opcional y puede fallar sin tumbar el resto del diseño.
 
-## Qué está simulado
+## Backends reales y modo de prueba
 
-El detector de cancha por líneas, el de jugadores por manchas oscuras y el de pelota por color amarillo son placeholders para poder probar la compuerta y el reporte. No son los modelos de un partido real. El cliente de Roboflow y RF-DETR están conectados, pero no traen pesos: el modelo de pelota se elige con `ROBOFLOW_MODEL_ID` o con `RFDETR_CHECKPOINT`. La pose viene apagada hasta que se instalen el extra y un ONNX o un `.task` con licencia compatible.
+`configs/default.yaml` usa Farin para la cancha, RF-DETR Nano para personas y el detector `motion` para la pelota. Farin y `motion` no usan pesos. RF-DETR exige torch y el paquete Apache-2.0 `rfdetr` (sin `[plus]`). Un checkpoint de pelota entra por `ball.weights_path`.
+
+`tvma smoke` y CI fuerzan `placeholder` / `synthetic` para no bajar modelos y seguir siendo deterministas. La pose viene apagada hasta que se instalen el extra y un ONNX o un `.task` con licencia compatible.
+
+```bash
+# Producción, después de torch:
+uv pip install rfdetr
+# Nunca: uv pip install "rfdetr[plus]"
+```
 
 ## Piques, margen y profundidad
 

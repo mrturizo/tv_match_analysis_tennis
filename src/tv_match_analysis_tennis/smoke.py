@@ -4,9 +4,17 @@ import json
 import tempfile
 from pathlib import Path
 
-from tv_match_analysis_tennis.config import CourtConfig, RunConfig, Settings, ShotsConfig
+from tv_match_analysis_tennis.config import (
+    BallConfig,
+    CourtConfig,
+    PlayersConfig,
+    RunConfig,
+    Settings,
+    ShotsConfig,
+)
 from tv_match_analysis_tennis.pipeline import run_pipeline
 from tv_match_analysis_tennis.stages.court.assemble import assemble_court_model
+from tv_match_analysis_tennis.stages.court.farin import FarinCourtDetector, farin_line_mask
 from tv_match_analysis_tennis.stages.court.opencv_lines import (
     OpenCVLineCourtDetector,
     white_line_mask,
@@ -35,9 +43,13 @@ def _run(work_dir: Path) -> dict[str, object]:
     frames = render_clip_frames()
     clip = videos / "rally.avi"
     write_clip(clip, frames, fps=10.0)
+    # Smoke y CI usan placeholders rápidos. Farin se comprueba aparte, sin
+    # descargar pesos ni abrir un detector de personas.
     config = RunConfig(
         runs_dir=runs,
-        court=CourtConfig(sample_every=1),
+        court=CourtConfig(detector="placeholder", sample_every=1),
+        players=PlayersConfig(detector="placeholder"),
+        ball=BallConfig(detector="placeholder"),
         shots=ShotsConfig(cut_max_s=0.05, scene_threshold=60),
     )
     root = run_pipeline(config, Settings(_env_file=None), str(clip))
@@ -47,8 +59,25 @@ def _run(work_dir: Path) -> dict[str, object]:
     accepted = bool(court["metrics_enabled"]) and int(court["valid_frames"]) > 0
     blank = render_blank()
     detected = OpenCVLineCourtDetector().detect(blank)
-    rejected = assemble_court_model(detected, white_line_mask(blank), 0, CourtConfig())
-    blank_rejected = (not rejected.valid) and rejected.homography is None
+    rejected = assemble_court_model(
+        detected,
+        white_line_mask(blank),
+        0,
+        CourtConfig(detector="placeholder"),
+    )
+    farin_blank = FarinCourtDetector(CourtConfig(detector="farin")).detect(blank)
+    farin_rejected = assemble_court_model(
+        farin_blank,
+        farin_line_mask(blank),
+        0,
+        CourtConfig(detector="farin"),
+    )
+    blank_rejected = (
+        (not rejected.valid)
+        and rejected.homography is None
+        and (not farin_rejected.valid)
+        and farin_rejected.homography is None
+    )
     speeds = report["speeds_kmh"]
     bounce_map = root / "report" / "bounce_map.png"
     bounces_meta = root / "bounces" / "meta.json"
