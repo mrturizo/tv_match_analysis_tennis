@@ -12,11 +12,14 @@ except ImportError:
     gr = None
 
 
-def analyze(video_path: str | None, config_path: str) -> tuple[str, str | None, str | None]:
+def analyze(
+    video_path: str | None,
+    config_path: str,
+) -> tuple[str, str | None, str | None, str | None]:
     """Corre el pipeline sobre un archivo local y devuelve el reporte y los PNG."""
 
     if not video_path:
-        return "Falta el video.", None, None
+        return "Falta el video.", None, None, None
     settings = load_settings()
     config = load_run_config(Path(config_path), settings)
     root = run_pipeline(config, settings, video_path)
@@ -25,11 +28,13 @@ def analyze(video_path: str | None, config_path: str) -> tuple[str, str | None, 
     artifacts = payload.get("artifacts", {})
     mini = artifacts.get("mini_court") if isinstance(artifacts, dict) else None
     heatmap = artifacts.get("heatmap") if isinstance(artifacts, dict) else None
+    bounce_map = artifacts.get("bounce_map") if isinstance(artifacts, dict) else None
     text = json.dumps(payload, ensure_ascii=False, indent=2)
     return (
         text,
         mini if isinstance(mini, str) else None,
         heatmap if isinstance(heatmap, str) else None,
+        bounce_map if isinstance(bounce_map, str) else None,
     )
 
 
@@ -48,11 +53,12 @@ def main() -> None:
             gr.Code(language="json", label="Reporte"),
             gr.Image(label="Mini-cancha"),
             gr.Image(label="Mapa de calor"),
+            gr.Image(label="Mapa de piques"),
         ],
         title="Análisis de partidos de tenis (TV)",
         description=(
             "Solo se miden los planos de cámara alta. "
-            "Si la cancha no pasa la compuerta, no hay velocidades ni mapa."
+            "Si la cancha no pasa la compuerta, no hay velocidades, mapa ni piques."
         ),
     )
     demo.launch(server_name="127.0.0.1", server_port=7860)

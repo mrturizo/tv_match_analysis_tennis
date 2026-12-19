@@ -10,6 +10,7 @@ from tv_match_analysis_tennis.config import RunConfig, Settings, resolved_payloa
 from tv_match_analysis_tennis.core.artifacts import ArtifactStore
 from tv_match_analysis_tennis.errors import ConfigError, StageError
 from tv_match_analysis_tennis.stages.ball.run import run_ball
+from tv_match_analysis_tennis.stages.bounces.run import run_bounces
 from tv_match_analysis_tennis.stages.court.assemble import run_court
 from tv_match_analysis_tennis.stages.ingest.file import run_ingest
 from tv_match_analysis_tennis.stages.players.tracker import run_players
@@ -26,6 +27,7 @@ STAGE_ORDER: tuple[str, ...] = (
     "players",
     "ball",
     "pose",
+    "bounces",
     "report",
 )
 
@@ -73,8 +75,16 @@ def _execute(stage: str, context: RunContext) -> None:
     if stage == "pose":
         run_pose(context.store, context.config.pose, context.settings, fmt=fmt)
         return
+    if stage == "bounces":
+        run_bounces(context.store, context.config.bounces, fmt=fmt)
+        return
     if stage == "report":
-        run_report(context.store, context.config.report, fmt=fmt)
+        run_report(
+            context.store,
+            context.config.report,
+            fmt=fmt,
+            bounces_config=context.config.bounces,
+        )
         return
     raise ConfigError(f"Etapa desconocida: {stage}")
 

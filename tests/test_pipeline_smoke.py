@@ -17,12 +17,22 @@ def test_smoke_accepts_drawn_court_and_rejects_blank(tmp_path: Path) -> None:
     assert summary["blank_rejected"] is True
     assert summary["metrics_enabled"] is True
     assert summary["speeds_present"] is True
+    assert summary["bounce_map_present"] is True
+    assert int(summary["bounce_count"]) >= 1
     report_path = summary["report"]
     assert isinstance(report_path, str)
     report = json.loads(Path(report_path).read_text(encoding="utf-8"))
     assert isinstance(report["speeds_kmh"], list)
     assert report["speeds_kmh"]
     assert all(0 <= speed <= 250 for speed in report["speeds_kmh"])
+    artifacts = report["artifacts"]
+    assert isinstance(artifacts, dict)
+    bounce_map = artifacts["bounce_map"]
+    assert isinstance(bounce_map, str)
+    assert Path(bounce_map).is_file()
+    bounces = report["bounces"]
+    assert isinstance(bounces, dict)
+    assert int(bounces["total"]) >= 1
     players = report["players"]
     assert isinstance(players, dict)
     sides = players["sides"]

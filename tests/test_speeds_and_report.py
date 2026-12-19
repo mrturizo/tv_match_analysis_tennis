@@ -41,3 +41,7 @@ def test_invalid_court_report_has_no_speeds() -> None:
     players = payload["players"]
     assert isinstance(players, dict)
     assert players["sides"] is None
+    assert payload["bounces"] is None
+    artifacts = payload["artifacts"]
+    assert isinstance(artifacts, dict)
+    assert artifacts["bounce_map"] is None

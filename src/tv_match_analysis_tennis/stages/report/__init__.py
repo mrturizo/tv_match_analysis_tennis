@@ -1,1 +1,1 @@
-"""Reporte JSON, mini-cancha y mapa de calor. Sin compuerta no hay cifras."""
+"""Reporte JSON, mini-cancha, mapa de calor y mapa de piques. Sin compuerta no hay cifras."""
