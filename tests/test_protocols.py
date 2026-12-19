@@ -2,11 +2,20 @@
 
 import numpy as np
 
-from tv_match_analysis_tennis.config import BallConfig, CourtConfig, PlayersConfig, PoseConfig
+from tv_match_analysis_tennis.config import (
+    BallConfig,
+    BouncesConfig,
+    CourtConfig,
+    PlayersConfig,
+    PoseConfig,
+)
 from tv_match_analysis_tennis.core.registry import Registry
 from tv_match_analysis_tennis.stages.ball.placeholder import PlaceholderBallDetector
 from tv_match_analysis_tennis.stages.ball.protocol import BallDetector
 from tv_match_analysis_tennis.stages.ball.run import ball_registry
+from tv_match_analysis_tennis.stages.bounces.heuristic import HeuristicBounceDetector
+from tv_match_analysis_tennis.stages.bounces.protocol import BounceDetector
+from tv_match_analysis_tennis.stages.bounces.run import bounce_registry
 from tv_match_analysis_tennis.stages.court.opencv_lines import (
     OpenCVLineCourtDetector,
     court_detector_registry,
@@ -25,6 +34,7 @@ def test_placeholders_satisfy_protocols() -> None:
     assert isinstance(PlaceholderPlayerDetector(), PlayerDetector)
     assert isinstance(PlaceholderBallDetector(), BallDetector)
     assert isinstance(PlaceholderPoseEstimator(), PoseEstimator)
+    assert isinstance(HeuristicBounceDetector(BouncesConfig()), BounceDetector)
 
 
 def test_registries_resolve_configured_names() -> None:
@@ -35,6 +45,7 @@ def test_registries_resolve_configured_names() -> None:
     settings = _settings()
     assert isinstance(ball_registry(settings).create("placeholder", BallConfig()), BallDetector)
     assert isinstance(pose_registry(settings).create("placeholder", PoseConfig()), PoseEstimator)
+    assert isinstance(bounce_registry().create("heuristic", BouncesConfig()), BounceDetector)
 
 
 def test_registry_unknown_name_lists_known() -> None:

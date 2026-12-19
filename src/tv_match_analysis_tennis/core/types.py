@@ -114,3 +114,22 @@ class BallPoint:
     y: float | None
     confidence: float
     visible: bool
+
+
+@dataclass(frozen=True)
+class Bounce:
+    """Pique publicado. Solo existe si la compuerta de cancha pasó en ese cuadro."""
+
+    frame_index: int
+    x_px: float
+    y_px: float
+    x_m: float
+    y_m: float
+    in_bounds: bool
+    side: str
+    lateral_margin_m: float
+    baseline_margin_m: float
+    min_line_margin_m: float
+    depth_from_net_m: float
+    distance_from_baseline_m: float
+    zone: str

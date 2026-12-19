@@ -173,7 +173,14 @@ def smoke_cmd() -> None:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(summary, ensure_ascii=False))
-    if not summary.get("court_accepted") or not summary.get("blank_rejected"):
+    bounce_count = summary.get("bounce_count", 0)
+    counted = bounce_count if isinstance(bounce_count, int) else 0
+    if (
+        not summary.get("court_accepted")
+        or not summary.get("blank_rejected")
+        or not summary.get("bounce_map_present")
+        or counted < 1
+    ):
         raise typer.Exit(1)
 
 

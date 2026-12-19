@@ -1,6 +1,6 @@
 # tv_match_analysis_tennis
 
-Pipeline en Python para analizar videos de partidos de tenis profesionales grabados como una transmisión de televisión: cámara alta y cancha completa. El objetivo es quedarse con esos planos, estimar la cancha, seguir a los dos jugadores y a la pelota, y armar un reporte. Las velocidades, la mini-cancha con posiciones y el mapa de calor solo se publican si la cancha pasa una compuerta de validez.
+Pipeline en Python para analizar videos de partidos de tenis profesionales grabados como una transmisión de televisión: cámara alta y cancha completa. El objetivo es quedarse con esos planos, estimar la cancha, seguir a los dos jugadores y a la pelota, detectar piques y armar un reporte. Las velocidades, la mini-cancha con posiciones, el mapa de calor y el mapa de piques solo se publican si la cancha pasa una compuerta de validez.
 
 Sirve para estudiar el problema y para generar material. No es un producto para el celular ni corre en el navegador. No forma parte de Tenis Vision: es un proyecto aparte, y solo reutiliza ideas (la compuerta, la separación de planos), nunca código ni pesos con una licencia incompatible.
 
@@ -14,8 +14,10 @@ flowchart LR
   court --> players[Jugadores]
   court --> ball[Pelota]
   players --> pose[Pose opcional]
-  ball --> report[Reporte]
-  pose --> report
+  ball --> bounces[Piques y margen]
+  court --> bounces
+  pose --> report[Reporte]
+  bounces --> report
   players --> report
   court --> report
 ```
@@ -30,7 +32,8 @@ Cada etapa escribe en `runs/<run_id>/<etapa>/` (JSONL o, con el extra `parquet`,
 | `players` | Blobs oscuros de ejemplo, ByteTrack (supervision, MIT) y un jugador por lado de la red. Sin ids fijos. |
 | `ball` | Placeholder amarillo, cliente HTTP de Roboflow Inference, o RF-DETR si se instala aparte. |
 | `pose` | Apagada por defecto. MediaPipe o RTMPose con el extra `pose`. |
-| `report` | JSON, PNG de mini-cancha y, solo con calibración válida, mapa de calor y velocidades. |
+| `bounces` | Inflexión vertical de la pelota. Solo publica piques si la compuerta de cancha pasó en ese cuadro. Proyecta a metros y clasifica margen y profundidad. |
+| `report` | JSON, PNG de mini-cancha y, solo con calibración válida, mapa de calor, velocidades y `bounce_map.png`. |
 
 Los 14 puntos usan las medidas ITF: 23,77 m de largo, 10,97 m de dobles, 8,23 m de individuales y 6,40 m del saque a la red. El origen está en el centro de la red.
 
@@ -137,6 +140,22 @@ YouTube a menudo bloquea la descarga desde un servidor. Por eso la entrada princ
 ## Qué está simulado
 
 El detector de cancha por líneas, el de jugadores por manchas oscuras y el de pelota por color amarillo son placeholders para poder probar la compuerta y el reporte. No son los modelos de un partido real. El cliente de Roboflow y RF-DETR están conectados, pero no traen pesos: el modelo de pelota se elige con `ROBOFLOW_MODEL_ID` o con `RFDETR_CHECKPOINT`. La pose viene apagada hasta que se instalen el extra y un ONNX o un `.task` con licencia compatible.
+
+## Piques, margen y profundidad
+
+La etapa `bounces` lee la trayectoria 2D de `ball` y busca un máximo local de `y` en imagen, o un cambio de `vy` de bajada a subida. Hay suavizado opcional, una separación mínima entre piques y un filtro de prominencia para el ruido. El suavizado por defecto está en 1 (apagado) para no desplazar el cuadro del pique; se puede subir en el YAML. Un candidato solo se publica si, en ese mismo cuadro, la compuerta de `court` dejó homografía. Sin esa calibración no hay metros ni mapa.
+
+Cada pique se proyecta con `core/homography.py` a la cancha de sencillos (`core/geometry.py`). Se anotan `in_bounds`, el lado (`far` / `near`), `lateral_margin_m`, `baseline_margin_m`, `min_line_margin_m`, `depth_from_net_m` y `distance_from_baseline_m`. La zona táctica favorece jugar profundo con margen, lejos de las líneas:
+
+| Zona | Criterio heurístico |
+| --- | --- |
+| `deep_safe` | Dentro, profundidad al menos `deep_min_depth_m` y margen a líneas al menos `safe_margin_m`. |
+| `deep_risky` | Dentro y profunda, pero más cerca de una línea que el margen seguro. |
+| `mid_safe` / `mid_risky` | Dentro, entre la zona corta y la profunda, con o sin margen. |
+| `short` | Dentro y más cerca de la red que `short_max_depth_m`. |
+| `out` | Fuera de individuales. |
+
+Los umbrales viven en `configs/default.yaml` y en `BouncesConfig`. Por defecto el margen seguro es 0,75 m, la profundidad segura empieza en la línea de saque (6,40 m de la red) y un pique es corto por debajo de 4,0 m. El reporte escribe `bounce_map.png`: cancha 2D de sencillos, bandas de profundidad, recuadro punteado del margen seguro, piques coloreados (verde = profundo con margen, ámbar = medio o corto, rojo = cerca de la línea o fuera), leyenda y resumen. El JSON incluye totales, porcentaje dentro/fuera, porcentaje profundo con margen, porcentaje arriesgado, margen medio y profundidad media, global y por lado. `tvma smoke` genera ese PNG a partir del clip sintético, cuya pelota ya describe piques.
 
 ## Desarrollo
 

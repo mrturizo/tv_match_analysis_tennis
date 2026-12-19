@@ -1,10 +1,10 @@
 """Configuración de una corrida (YAML) y del entorno (``.env``)."""
 
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from tv_match_analysis_tennis.errors import ConfigError
@@ -71,6 +71,39 @@ class PoseConfig(BaseModel):
     backend: str = "placeholder"
 
 
+class BouncesConfig(BaseModel):
+    """Heurísticas de piques, margen y profundidad. No son un modelo entrenado.
+
+    ``safe_margin_m`` es el margen mínimo a cualquier línea de sencillos para
+    considerar el pique seguro. ``deep_min_depth_m`` marca profundidad a partir
+    de la línea de saque. ``short_max_depth_m`` separa los piques cortos.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    detector: str = "heuristic"
+    smooth_window: int = 1
+    min_separation_frames: int = 4
+    min_prominence_px: float = 4.0
+    safe_margin_m: float = 0.75
+    deep_min_depth_m: float = 6.40
+    short_max_depth_m: float = 4.0
+
+    @model_validator(mode="after")
+    def _ordered_thresholds(self) -> Self:
+        if self.smooth_window < 1:
+            raise ValueError("smooth_window must be at least 1")
+        if self.min_separation_frames < 1:
+            raise ValueError("min_separation_frames must be at least 1")
+        if self.min_prominence_px < 0:
+            raise ValueError("min_prominence_px must be >= 0")
+        if self.safe_margin_m < 0:
+            raise ValueError("safe_margin_m must be >= 0")
+        if self.short_max_depth_m >= self.deep_min_depth_m:
+            raise ValueError("short_max_depth_m must be < deep_min_depth_m")
+        return self
+
+
 class ReportConfig(BaseModel):
     """Límites del reporte. Las velocidades solo salen si la compuerta pasó."""
 
@@ -93,6 +126,7 @@ class RunConfig(BaseModel):
     players: PlayersConfig = Field(default_factory=PlayersConfig)
     ball: BallConfig = Field(default_factory=BallConfig)
     pose: PoseConfig = Field(default_factory=PoseConfig)
+    bounces: BouncesConfig = Field(default_factory=BouncesConfig)
     report: ReportConfig = Field(default_factory=ReportConfig)
 
 

@@ -50,6 +50,12 @@ def _run(work_dir: Path) -> dict[str, object]:
     rejected = assemble_court_model(detected, white_line_mask(blank), 0, CourtConfig())
     blank_rejected = (not rejected.valid) and rejected.homography is None
     speeds = report["speeds_kmh"]
+    bounce_map = root / "report" / "bounce_map.png"
+    bounces_meta = root / "bounces" / "meta.json"
+    bounce_count = 0
+    if bounces_meta.is_file():
+        meta = json.loads(bounces_meta.read_text(encoding="utf-8"))
+        bounce_count = int(meta.get("bounces", 0))
     return {
         "run_id": root.name,
         "court_accepted": accepted,
@@ -57,5 +63,8 @@ def _run(work_dir: Path) -> dict[str, object]:
         "metrics_enabled": bool(court["metrics_enabled"]),
         "speeds_present": isinstance(speeds, list),
         "valid_frames": int(court["valid_frames"]),
+        "bounce_map": str(bounce_map),
+        "bounce_map_present": bounce_map.is_file(),
+        "bounce_count": bounce_count,
         "report": str(report_path),
     }

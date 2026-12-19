@@ -5,15 +5,23 @@ from pathlib import Path
 
 import numpy as np
 
-from tv_match_analysis_tennis.config import ReportConfig
+from tv_match_analysis_tennis.config import BouncesConfig, ReportConfig
 from tv_match_analysis_tennis.core.artifacts import ArtifactStore
 from tv_match_analysis_tennis.core.homography import homography_from_tuple, project_points
-from tv_match_analysis_tennis.core.types import BallPoint, CourtModel, Track, VideoMeta
+from tv_match_analysis_tennis.core.types import BallPoint, Bounce, CourtModel, Track, VideoMeta
 from tv_match_analysis_tennis.stages.ball.run import load_ball_points
+from tv_match_analysis_tennis.stages.bounces.metrics import (
+    BounceSummary,
+    summarize_bounces,
+    summary_payload,
+    tactical_thresholds,
+)
+from tv_match_analysis_tennis.stages.bounces.run import load_bounces
 from tv_match_analysis_tennis.stages.court.assemble import load_courts, metrics_allowed
 from tv_match_analysis_tennis.stages.ingest.file import load_video_meta
 from tv_match_analysis_tennis.stages.players.tracker import load_tracks
 from tv_match_analysis_tennis.stages.pose.run import load_poses
+from tv_match_analysis_tennis.stages.report.bounce_map import render_bounce_map
 from tv_match_analysis_tennis.stages.report.render import render_heatmap, render_mini_court
 from tv_match_analysis_tennis.stages.report.speeds import speeds_for_report
 from tv_match_analysis_tennis.stages.shots.detect import load_segments
@@ -89,6 +97,8 @@ def build_report_payload(
     speeds_kmh: list[float] | None,
     mini_court: str | None,
     heatmap: str | None,
+    bounces: BounceSummary | None = None,
+    bounce_map: str | None = None,
 ) -> dict[str, object]:
     """JSON del reporte. ``speeds_kmh`` es None si no hubo calibración válida."""
 
@@ -124,11 +134,22 @@ def build_report_payload(
         "ball": {"visible_frames": sum(1 for point in ball if point.visible)},
         "pose": {"count": pose_count},
         "speeds_kmh": speeds_kmh,
-        "artifacts": {"mini_court": mini_court, "heatmap": heatmap},
+        "bounces": summary_payload(bounces) if bounces is not None else None,
+        "artifacts": {
+            "mini_court": mini_court,
+            "heatmap": heatmap,
+            "bounce_map": bounce_map,
+        },
     }
 
 
-def run_report(store: ArtifactStore, config: ReportConfig, *, fmt: str) -> dict[str, object]:
+def run_report(
+    store: ArtifactStore,
+    config: ReportConfig,
+    *,
+    fmt: str,
+    bounces_config: BouncesConfig | None = None,
+) -> dict[str, object]:
     """Escribe el reporte. ``fmt`` se anota en la meta; el JSON siempre es JSON."""
 
     del fmt
@@ -138,6 +159,7 @@ def run_report(store: ArtifactStore, config: ReportConfig, *, fmt: str) -> dict[
     tracks = load_tracks(store)
     ball = load_ball_points(store)
     poses = load_poses(store)
+    bounce_events: list[Bounce] = load_bounces(store) if store.stage_complete("bounces") else []
     metrics = any(metrics_allowed(court) for court in courts)
     samples = ball_samples(ball, courts, video.fps) if metrics else []
     speeds = speeds_for_report(
@@ -148,6 +170,8 @@ def run_report(store: ArtifactStore, config: ReportConfig, *, fmt: str) -> dict[
     )
     feet = player_points_m(tracks, courts) if metrics else []
     ball_xy = [(sample[1], sample[2]) for sample in samples] if metrics else []
+    bounce_summary = summarize_bounces(bounce_events) if metrics else None
+    zone_thresholds = tactical_thresholds(bounces_config or BouncesConfig())
     store.clear_stage("report")
     stage = store.stage_dir("report")
     mini_path = stage / "mini_court.png"
@@ -161,6 +185,14 @@ def run_report(store: ArtifactStore, config: ReportConfig, *, fmt: str) -> dict[
     if metrics:
         heatmap_path = stage / "heatmap.png"
         render_heatmap(heatmap_path, feet + ball_xy)
+    bounce_map_path = stage / "bounce_map.png"
+    render_bounce_map(
+        bounce_map_path,
+        metrics_enabled=metrics,
+        bounces=bounce_events if metrics else [],
+        summary=bounce_summary or summarize_bounces([]),
+        thresholds=zone_thresholds,
+    )
     counts: dict[str, int] = {}
     for segment in segments:
         counts[segment.kind] = counts.get(segment.kind, 0) + 1
@@ -175,6 +207,8 @@ def run_report(store: ArtifactStore, config: ReportConfig, *, fmt: str) -> dict[
         speeds_kmh=speeds,
         mini_court=str(mini_path),
         heatmap=str(heatmap_path) if heatmap_path else None,
+        bounces=bounce_summary,
+        bounce_map=str(bounce_map_path),
     )
     store.write_json("report/report.json", payload)
     store.write_meta(
