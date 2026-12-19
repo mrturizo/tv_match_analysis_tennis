@@ -123,7 +123,7 @@ La imagen no lleva videos, ni `data/`, ni pesos (`.pt`, `.pth`, `.onnx`). Los se
 En CPU el análisis de un partido no es práctico. Para una pasada larga:
 
 - **Modal** o **RunPod**, con la imagen `runtime-gpu` ya construida. No hace falta publicarla en un registro para probarla en local; subirla a `ghcr.io/mrturizo` queda pendiente de la aprobación de Martín.
-- **Google Colab**, para experimentos cortos: el mismo paquete con `uv` o `pip`, torch de CUDA del entorno, y un clip chico en el disco de la sesión. Colab no sustituye el pipeline empaquetado.
+- **Google Colab**, para experimentos cortos: el mismo paquete con `uv` o `pip`, torch de CUDA del entorno, y un clip chico en el disco de la sesión. Colab no sustituye el pipeline empaquetado. El entrenamiento del detector de pelota está en `notebooks/train_rfdetr_tennis_ball.ipynb` (T4 gratuita).
 
 ## Licencias
 
@@ -140,6 +140,11 @@ YouTube a menudo bloquea la descarga desde un servidor. Por eso la entrada princ
 ## Backends reales y modo de prueba
 
 `configs/default.yaml` usa Farin para la cancha, RF-DETR Nano para personas y el detector `motion` para la pelota. Farin y `motion` no usan pesos. RF-DETR exige torch y el paquete Apache-2.0 `rfdetr` (sin `[plus]`). Un checkpoint de pelota entra por `ball.weights_path`.
+
+Para entrenar ese checkpoint en la GPU T4 gratuita de Colab, sin gasto de pago, usa [`notebooks/train_rfdetr_tennis_ball.ipynb`](notebooks/train_rfdetr_tennis_ball.ipynb). El cuaderno atribuye los datasets CC BY 4.0 de Viren Dhanwani y, si se activa, `tennis-ball-detection-e5vmz` v24. La clave de Roboflow se lee de secretos, no del archivo.
+
+- Cuando el notebook esté en `main`: [abrir en Colab](https://colab.research.google.com/github/mrturizo/tv_match_analysis_tennis/blob/main/notebooks/train_rfdetr_tennis_ball.ipynb)
+- Para probarlo en esta rama: [Colab en `cursor/license-clean-model-upgrades-1af7`](https://colab.research.google.com/github/mrturizo/tv_match_analysis_tennis/blob/cursor/license-clean-model-upgrades-1af7/notebooks/train_rfdetr_tennis_ball.ipynb)
 
 `tvma smoke` y CI fuerzan `placeholder` / `synthetic` para no bajar modelos y seguir siendo deterministas. La pose viene apagada hasta que se instalen el extra y un ONNX o un `.task` con licencia compatible.
 

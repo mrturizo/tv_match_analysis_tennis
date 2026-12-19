@@ -10,7 +10,7 @@ El espacio personal de Roboflow de Martín está vacío (0 modelos). En Roboflow
 
 | Recurso | Licencia verificada | Decisión |
 | --- | --- | --- |
-| Dataset `viren-dhanwani/tennis-ball-detection` | **CC BY 4.0**, 578 imágenes | Se puede usar para entrenar más adelante, con atribución. Este repo no lo descarga ni entrena. |
+| Dataset `viren-dhanwani/tennis-ball-detection` | **CC BY 4.0**, 578 imágenes | Fuente principal del notebook de entrenamiento. Hay que atribuir. El pipeline no lo descarga solo. |
 | `tennis-rally-detection/tennis-ball-detection-e5vmz` | **CC BY 4.0**. El modelo v24 es RF-DETR Small (Apache-2.0), mAP 0.40. | v24 es usable si se exporta el checkpoint Apache. **v22 y v23 son PML: rechazados.** |
 | `rfdetr` + `RFDETRNano` / `Small` / `Medium` / `Large` | Código y pesos COCO Apache-2.0 | Permitidos. **No** instalar `rfdetr[plus]`. |
 | RF-DETR Atto / Femto / Pico / XL / 2XL | PML 1.0 | Prohibidos. |
@@ -33,7 +33,7 @@ El espacio personal de Roboflow de Martín está vacío (0 modelos). En Roboflow
 | ByteTrack vía `supervision` 0.29 | supervision es MIT. | No usa pesos. | El lado sale de la homografía, no del id. |
 | Pelota `motion` | Este repo, Apache-2.0. | No usa pesos. | Backend de TV por defecto: diferencia de 3 cuadros, fondo estático, blob amarillo/verde dentro de la cancha y Kalman. |
 | Pelota placeholder | Este repo, Apache-2.0. | No usa pesos. | Blob amarillo del clip sintético. |
-| RF-DETR pelota (`ball.backend: rfdetr`) | `rfdetr`, Apache-2.0. | Checkpoint local en `ball.weights_path` o `RFDETR_CHECKPOINT`. | Un fine-tune CC BY 4.0 sobre Nano/Small entra sin cambiar código. No hay `ROBOFLOW_API_KEY` en el YAML. |
+| RF-DETR pelota (`ball.backend: rfdetr`) | `rfdetr`, Apache-2.0. | Checkpoint local en `ball.weights_path` o `RFDETR_CHECKPOINT`. | Un fine-tune CC BY 4.0 de 1 clase (`tennis-ball`) sobre Nano/Small se carga con `RFDETR.from_checkpoint`. No hay `ROBOFLOW_API_KEY` en el YAML. |
 | Piques heurísticos (`bounces`) | Este repo, Apache-2.0. | No usa pesos. | Solo publica si la compuerta de cancha pasó. |
 | Roboflow Inference (HTTP) | Cliente de este repo, Apache-2.0. | Los del modelo de `ROBOFLOW_MODEL_ID`, con licencia compatible. | La clave va solo en `ROBOFLOW_API_KEY`. |
 | MediaPipe Pose / RTMPose | Apache-2.0. Extra `pose`. | Modelos Apache-2.0 aportados por quien corre. | Opcional. |
@@ -41,19 +41,28 @@ El espacio personal de Roboflow de Martín está vacío (0 modelos). En Roboflow
 
 ## Cómo enchufar un checkpoint de pelota
 
-1. Entrenar o exportar un RF-DETR Nano o Small (Apache-2.0) sobre un dataset CC BY 4.0, por ejemplo Viren Dhanwani o `tennis-ball-detection-e5vmz` v24.
-2. Guardar el `.pth` fuera de git.
+1. Entrenar un RF-DETR Nano o Small (Apache-2.0) con el notebook [`notebooks/train_rfdetr_tennis_ball.ipynb`](notebooks/train_rfdetr_tennis_ball.ipynb) sobre un dataset CC BY 4.0: Viren Dhanwani (principal) y, si se quiere, `tennis-ball-detection-e5vmz` v24.
+2. Guardar `rfdetr_nano_tennis_ball.pth` (o la variante Small) fuera de git. El notebook copia `checkpoint_best_total.pth` / `checkpoint_best_ema.pth` a ese nombre.
 3. En `configs/default.yaml`:
 
 ```yaml
 ball:
-  detector: rfdetr
   backend: rfdetr
   model_size: nano
-  weights_path: /cache/rfdetr-ball-nano.pth
+  weights_path: /path/to/rfdetr_nano_tennis_ball.pth
+  confidence: 0.30
 ```
 
-4. Instalar torch y `rfdetr` (sin `[plus]`). No hace falta cambiar código.
+4. Instalar torch y `rfdetr` (sin `[plus]`). El backend reconstruye un fine-tune de 1 clase; no hace falta remapear a las 90 clases COCO.
+
+### Notebook de entrenamiento (Colab, T4 gratuita)
+
+El cuaderno instala `rfdetr==1.13.2` con el extra `train` (Apache-2.0), baja el COCO con `ROBOFLOW_API_KEY` leída de secretos de Colab, entorno o `getpass`, o acepta un zip local. No instala `rfdetr[plus]`, no usa Ultralytics y no escribe la clave en el archivo.
+
+- Tras el merge a `main`: [abrir en Colab](https://colab.research.google.com/github/mrturizo/tv_match_analysis_tennis/blob/main/notebooks/train_rfdetr_tennis_ball.ipynb)
+- Para probar esta rama ahora: [Colab en `cursor/license-clean-model-upgrades-1af7`](https://colab.research.google.com/github/mrturizo/tv_match_analysis_tennis/blob/cursor/license-clean-model-upgrades-1af7/notebooks/train_rfdetr_tennis_ball.ipynb)
+
+El enlace de `main` solo funciona cuando el notebook ya está en esa rama.
 
 ## Lo que no entra
 
