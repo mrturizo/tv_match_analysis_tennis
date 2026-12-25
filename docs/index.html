@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="es-CO">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Análisis de piques · TV tenis</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%23c6e34a'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./css/app.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div>
+          <h1>Análisis de piques en transmisión</h1>
+          <p class="lede">
+            Demo estática en el navegador: calibración de cancha ITF, trayectoria, margen a la línea
+            y profundidad. Todo corre en el cliente, sin servidor.
+          </p>
+        </div>
+        <div id="backend-badge" class="badge" data-backend="demo">Demo</div>
+      </header>
+
+      <section class="panel">
+        <div class="row">
+          <button id="demo-btn" class="primary" type="button">Lanzar demo</button>
+          <label class="file-btn">
+            Cargar clip MP4/WebM
+            <input id="video-input" type="file" accept="video/mp4,video/webm" />
+          </label>
+          <button id="play-btn" type="button">Reproducir</button>
+          <input id="seek" type="range" min="0" max="8" step="0.01" value="0" />
+          <span id="time-label">0:00.00 / 0:08.00</span>
+        </div>
+      </section>
+
+      <div class="layout" style="margin-top: 16px">
+        <section class="panel">
+          <div class="stage-wrap">
+            <video id="video" playsinline muted></video>
+            <canvas id="stage" width="960" height="540"></canvas>
+            <canvas id="overlay" width="960" height="540"></canvas>
+          </div>
+          <div class="controls">
+            <button id="hint-btn" type="button">Pista automática de líneas</button>
+            <button id="reset-btn" type="button">Reiniciar esquinas</button>
+            <button id="apply-court-btn" type="button">Aplicar cancha</button>
+          </div>
+          <p class="hint">
+            Arrastra las 4 esquinas de dobles: fondo lejano izquierdo, derecho, fondo cercano
+            derecho e izquierdo. La malla muestra individuales, dobles, cuadros de saque y red.
+          </p>
+        </section>
+
+        <section class="panel">
+          <canvas id="minimap" width="420" height="560"></canvas>
+        </section>
+      </div>
+
+      <section class="panel" style="margin-top: 16px">
+        <div class="row">
+          <label class="field" style="flex: 1">
+            URL del modelo ONNX
+            <input id="model-url" type="url" />
+          </label>
+          <button id="load-model-btn" type="button">Cargar desde URL</button>
+          <label class="file-btn">
+            Abrir .onnx local
+            <input id="model-file" type="file" accept=".onnx,application/octet-stream" />
+          </label>
+        </div>
+        <p id="model-status" class="hint">
+          El modelo no se versiona en git. Puedes usar la URL de un Release o un archivo local.
+        </p>
+        <div class="row">
+          <label class="field">
+            FPS de muestreo
+            <select id="sample-fps">
+              <option value="5">5</option>
+              <option value="10" selected>10</option>
+              <option value="15">15</option>
+              <option value="30">30</option>
+            </select>
+          </label>
+          <label class="field">
+            Umbral de confianza
+            <input id="threshold" type="number" min="0.05" max="0.95" step="0.05" value="0.30" />
+          </label>
+          <label class="field">
+            Filtro de pelota quieta
+            <input id="spare-filter" type="checkbox" checked />
+          </label>
+          <button id="analyze-btn" class="primary" type="button">Analizar clip</button>
+          <button id="cancel-btn" type="button" disabled>Cancelar</button>
+          <progress id="progress" max="1" value="0"></progress>
+          <span id="progress-label">0 / 0 cuadros</span>
+        </div>
+      </section>
+
+      <div id="cards" class="cards"></div>
+
+      <section class="panel">
+        <div class="row">
+          <h2 style="margin: 0; flex: 1">Piques</h2>
+          <button id="export-json" type="button">Exportar JSON</button>
+          <button id="export-csv" type="button">Exportar CSV</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Tiempo</th>
+              <th>Canto</th>
+              <th>Lado</th>
+              <th>Margen</th>
+              <th>Profundidad</th>
+              <th>Banda</th>
+              <th>Zona</th>
+            </tr>
+          </thead>
+          <tbody id="bounce-body"></tbody>
+        </table>
+      </section>
+
+      <p id="status" class="status" style="margin-top: 16px"></p>
+    </div>
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>

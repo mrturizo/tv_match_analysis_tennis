@@ -2,7 +2,7 @@
 
 Pipeline en Python para analizar videos de partidos de tenis profesionales grabados como una transmisión de televisión: cámara alta y cancha completa. El objetivo es quedarse con esos planos, estimar la cancha, seguir a los dos jugadores y a la pelota, detectar piques y armar un reporte. Las velocidades, la mini-cancha con posiciones, el mapa de calor y el mapa de piques solo se publican si la cancha pasa una compuerta de validez.
 
-Sirve para estudiar el problema y para generar material. No es un producto para el celular ni corre en el navegador. No forma parte de Tenis Vision: es un proyecto aparte, y solo reutiliza ideas (la compuerta, la separación de planos), nunca código ni pesos con una licencia incompatible.
+Sirve para estudiar el problema y para generar material. El pipeline de Python no es un producto para el celular. Hay una demo estática en `docs/` que corre en el navegador, sin backend. No forma parte de Tenis Vision: es un proyecto aparte, y solo reutiliza ideas (la compuerta, la separación de planos), nunca código ni pesos con una licencia incompatible.
 
 ## Arquitectura
 
@@ -170,6 +170,35 @@ Cada pique se proyecta con `core/homography.py` a la cancha de sencillos (`core/
 
 Los umbrales viven en `configs/default.yaml` y en `BouncesConfig`. Por defecto el margen seguro es 0,75 m, la profundidad segura empieza en la línea de saque (6,40 m de la red) y un pique es corto por debajo de 4,0 m. El reporte escribe `bounce_map.png`: cancha 2D de sencillos, bandas de profundidad, recuadro punteado del margen seguro, piques coloreados (verde = profundo con margen, ámbar = medio o corto, rojo = cerca de la línea o fuera), leyenda y resumen. El JSON incluye totales, porcentaje dentro/fuera, porcentaje profundo con margen, porcentaje arriesgado, margen medio y profundidad media, global y por lado. `tvma smoke` genera ese PNG a partir del clip sintético, cuya pelota ya describe piques.
 
+## Demo estática en el navegador
+
+`docs/` es una aplicación 100 % cliente, lista para GitHub Pages cuando Martín lo apruebe. No hay backend. Al abrir `docs/index.html` arranca un **modo demo** con un rally sintético: homografía de TV, trayectoria, piques, margen en centímetros y profundidad. Así se ven la mini-cancha 2D, la tabla y los controles aunque todavía no haya modelo ni video.
+
+Para analizar un clip real hace falta `rfdetr_nano_tennis_ball_fp16.onnx` (Apache-2.0, un solo archivo, ~62 MB). **No se versiona en git.** El navegador lo carga de dos maneras:
+
+1. Una URL configurable. El valor por defecto apunta al asset de un Release: `https://github.com/mrturizo/tv_match_analysis_tennis/releases/latest/download/rfdetr_nano_tennis_ball_fp16.onnx`. El archivo se guarda en Cache API / IndexedDB.
+2. Un selector de archivo `.onnx` local, para probar sin publicar el Release.
+
+Contrato ONNX (`onnxruntime-web`, WebGPU con respaldo WASM): entrada `input` `float32` `[1, 3, 640, 640]`; RGB estirado a 640×640, `[0, 1]`, normalizado con media ImageNet `[0.485, 0.456, 0.406]` y desvío `[0.229, 0.224, 0.225]`; salidas `dets` `[1, 300, 4]` (`cx, cy, w, h` en `[0, 1]`) y `labels` `[1, 300, 2]` (confianza = sigmoide del canal 0). Umbral por defecto `0.30`. El filtro de pelota quieta descarta detecciones estáticas y las que caen fuera del margen de cancha.
+
+Cuando Martín apruebe publicar:
+
+1. Crear un GitHub Release en `mrturizo/tv_match_analysis_tennis`.
+2. Adjuntar el archivo `rfdetr_nano_tennis_ball_fp16.onnx` con ese nombre exacto, para que coincida con la URL `releases/latest/download/...`.
+3. Recién entonces activar GitHub Pages con origen `docs/`. Esta demo no activa Pages ni fusiona nada por su cuenta.
+
+Servir en local:
+
+```bash
+python3 -m http.server 8080 --directory docs
+```
+
+Pruebas de la demo:
+
+```bash
+node --test docs/tests/*.test.js
+```
+
 ## Desarrollo
 
 ```bash
@@ -179,6 +208,7 @@ uv run ruff format --check .
 uv run mypy
 uv run pytest
 uv run python scripts/check_licenses.py
+node --test docs/tests/*.test.js
 ```
 
 `pytest -m "not slow and not gpu"` es lo que corre CI. El marcador `slow` alarga el clip sintético. El marcador `gpu` solo corre si hay CUDA.
