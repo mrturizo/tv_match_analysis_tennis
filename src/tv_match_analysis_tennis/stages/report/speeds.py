@@ -38,9 +38,19 @@ def speeds_for_report(
     *,
     max_kmh: float,
     max_gap_s: float,
+    bounce_count: int = 0,
+    min_visible_frames: int = 4,
 ) -> list[float] | None:
-    """None cuando la calibración no autoriza métricas."""
+    """None si no hay calibración. Lista vacía si no hay trayectoria ni piques.
+
+    Un puñado de detecciones sobre una valla no autoriza una velocidad distinta
+    de cero: hace falta cancha válida, pelota visible en varios cuadros y al
+    menos un pique publicado.
+    """
 
     if not metrics_enabled:
         return None
+    visible = len(samples)
+    if bounce_count < 1 or visible < min_visible_frames:
+        return []
     return instantaneous_speeds_kmh(samples, max_kmh=max_kmh, max_gap_s=max_gap_s)

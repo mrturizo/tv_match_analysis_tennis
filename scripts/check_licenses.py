@@ -1,7 +1,7 @@
-"""Falla si alguna distribución instalada es GPL, AGPL o está prohibida.
+"""Falla si alguna distribución instalada es GPL, AGPL, PML o está prohibida.
 
 Usa ``pip-licenses`` como fuente. LGPL no falla: el criterio del proyecto es
-GPL y AGPL, en particular Ultralytics.
+GPL, AGPL y PML, en particular Ultralytics y ``rfdetr[plus]``.
 """
 
 import json

@@ -11,6 +11,7 @@ from supervision.tracker.byte_tracker.core import ByteTrack
 
 from tv_match_analysis_tennis.config import PlayersConfig
 from tv_match_analysis_tennis.core.artifacts import ArtifactStore
+from tv_match_analysis_tennis.core.geometry import HALF_DOUBLES_M, HALF_LENGTH_M
 from tv_match_analysis_tennis.core.homography import homography_from_tuple, project_points
 from tv_match_analysis_tennis.core.registry import Registry
 from tv_match_analysis_tennis.core.types import CourtModel, Detection, Track
@@ -18,9 +19,13 @@ from tv_match_analysis_tennis.stages.court.assemble import load_courts
 from tv_match_analysis_tennis.stages.ingest.file import load_video_meta
 from tv_match_analysis_tennis.stages.players.placeholder import placeholder_factory
 from tv_match_analysis_tennis.stages.players.protocol import PlayerDetector
+from tv_match_analysis_tennis.stages.players.rfdetr import rfdetr_person_factory
 from tv_match_analysis_tennis.stages.players.select import (
     PlayerCandidate,
     select_players_by_net_side,
+)
+from tv_match_analysis_tennis.stages.players.torchvision_backend import (
+    torchvision_person_factory,
 )
 from tv_match_analysis_tennis.video_io import read_frames
 
@@ -32,6 +37,9 @@ def player_registry() -> Registry[PlayerDetector, PlayersConfig]:
 
     registry: Registry[PlayerDetector, PlayersConfig] = Registry()
     registry.register("placeholder", placeholder_factory)
+    registry.register("synthetic", placeholder_factory)
+    registry.register("rfdetr", rfdetr_person_factory)
+    registry.register("torchvision", torchvision_person_factory)
     return registry
 
 
@@ -90,6 +98,34 @@ def track_frame_detections(frames: list[tuple[Detection, ...]]) -> list[Track]:
         Track(track_id=track_id, class_name="player", side=None, detections=tuple(items))
         for track_id, items in sorted(grouped.items())
     ]
+
+
+def _near_court(
+    detections: tuple[Detection, ...],
+    courts: list[CourtModel],
+    frame_index: int,
+    margin_m: float,
+) -> tuple[Detection, ...]:
+    """Deja personas cuyo pie cae cerca de la cancha. Sin calibración, no filtra."""
+
+    valid = {
+        model.frame_index: model for model in courts if model.valid and model.homography is not None
+    }
+    court = _nearest_court(valid, frame_index)
+    if court is None or court.homography is None:
+        return detections
+    kept: list[Detection] = []
+    for detection in detections:
+        foot = np.array(
+            [[(detection.x1 + detection.x2) / 2.0, detection.y2]],
+            dtype=np.float64,
+        )
+        world = project_points(homography_from_tuple(court.homography), foot)[0]
+        x_m = float(world[0])
+        y_m = float(world[1])
+        if abs(x_m) <= HALF_DOUBLES_M + margin_m and abs(y_m) <= HALF_LENGTH_M + margin_m:
+            kept.append(detection)
+    return tuple(kept)
 
 
 def _nearest_court(courts: dict[int, CourtModel], frame_index: int) -> CourtModel | None:
@@ -190,7 +226,8 @@ def run_players(store: ArtifactStore, config: PlayersConfig, *, fmt: str) -> lis
         if frame is None:
             per_frame.append(())
             continue
-        per_frame.append(detector.detect(frame, index))
+        detections = detector.detect(frame, index)
+        per_frame.append(_near_court(detections, courts, index, config.court_margin_m))
     if config.tracker != "bytetrack":
         raise KeyError(f"unknown tracker {config.tracker!r}; known: bytetrack")
     tracks = assign_sides(track_frame_detections(per_frame), courts)

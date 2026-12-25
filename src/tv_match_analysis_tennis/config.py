@@ -32,15 +32,38 @@ class ShotsConfig(BaseModel):
 
 
 class CourtConfig(BaseModel):
-    """Detector de 14 puntos y compuerta de validez."""
+    """Detector de 14 puntos y compuerta de validez.
+
+    ``farin`` ajusta el modelo ITF. ``placeholder``, ``synthetic`` y
+    ``opencv_lines`` son el modo rápido de pruebas y de ``tvma smoke``.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    detector: str = "opencv_lines"
+    detector: str = "farin"
     gate_threshold: float = 0.55
+    min_line_support: float = 0.55
     sample_radius: int = 3
     min_span_px: float = 40.0
     sample_every: int = 1
+    tau_w: int = 8
+    tau_l: float = 128.0
+    tau_d: float = 20.0
+    max_line_width: int = 12
+    max_reprojection_px: float = 12.0
+    temporal_smooth: float = 0.65
+
+    @model_validator(mode="after")
+    def _court_thresholds(self) -> Self:
+        if self.tau_w < 1:
+            raise ValueError("tau_w must be at least 1")
+        if self.max_line_width < 1:
+            raise ValueError("max_line_width must be at least 1")
+        if self.min_line_support < 0.0 or self.min_line_support > 1.0:
+            raise ValueError("min_line_support must be between 0 and 1")
+        if self.temporal_smooth < 0.0 or self.temporal_smooth > 1.0:
+            raise ValueError("temporal_smooth must be between 0 and 1")
+        return self
 
 
 class PlayersConfig(BaseModel):
@@ -50,16 +73,54 @@ class PlayersConfig(BaseModel):
 
     detector: str = "placeholder"
     tracker: str = "bytetrack"
+    model_size: str = "nano"
+    confidence: float = 0.4
+    court_margin_m: float = 2.5
+
+    @model_validator(mode="after")
+    def _apache_person_model(self) -> Self:
+        size = self.model_size.strip().lower()
+        if size in {"atto", "femto", "pico", "xl", "xlarge", "2xl", "2xlarge"}:
+            raise ValueError(
+                "RF-DETR Atto/Femto/Pico/XL/2XL usan PML; solo Nano/Small/Medium/Large"
+            )
+        object.__setattr__(self, "model_size", size)
+        return self
+
+
+_PML_SIZES = frozenset({"atto", "femto", "pico", "xl", "xlarge", "2xl", "2xlarge", "xxl"})
+_APACHE_RFDETR_SIZES = frozenset({"nano", "small", "medium", "large"})
 
 
 class BallConfig(BaseModel):
-    """``placeholder``, ``roboflow`` o ``rfdetr``."""
+    """``motion``, ``placeholder``, ``roboflow`` o ``rfdetr``.
+
+    ``backend`` es un alias de ``detector``. ``weights_path`` apunta a un
+    checkpoint local Apache-2.0; no se descarga nada solo.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    detector: str = "placeholder"
+    detector: str = "motion"
+    backend: str | None = None
     confidence: float = 0.4
     timeout_s: float = 20.0
+    weights_path: Path | None = None
+    model_size: str = "nano"
+
+    @model_validator(mode="after")
+    def _resolve_backend(self) -> Self:
+        if self.backend:
+            object.__setattr__(self, "detector", self.backend)
+        size = self.model_size.strip().lower()
+        if size in _PML_SIZES:
+            raise ValueError(
+                "RF-DETR Atto/Femto/Pico/XL/2XL usan PML; solo Nano/Small/Medium/Large"
+            )
+        if self.detector == "rfdetr" and size not in _APACHE_RFDETR_SIZES:
+            raise ValueError("model_size tiene que ser nano, small, medium o large")
+        object.__setattr__(self, "model_size", size)
+        return self
 
 
 class PoseConfig(BaseModel):

@@ -9,6 +9,7 @@ from tv_match_analysis_tennis.core.artifacts import ArtifactStore
 from tv_match_analysis_tennis.core.registry import Registry
 from tv_match_analysis_tennis.core.types import BallPoint
 from tv_match_analysis_tennis.errors import PipelineError
+from tv_match_analysis_tennis.stages.ball.motion import motion_factory
 from tv_match_analysis_tennis.stages.ball.placeholder import placeholder_factory
 from tv_match_analysis_tennis.stages.ball.protocol import BallDetector
 from tv_match_analysis_tennis.stages.ball.rfdetr import RFDetrBallDetector
@@ -25,15 +26,22 @@ def ball_registry(settings: Settings) -> Registry[BallDetector, BallConfig]:
 
     registry: Registry[BallDetector, BallConfig] = Registry()
     registry.register("placeholder", placeholder_factory)
+    registry.register("synthetic", placeholder_factory)
+    registry.register("motion", motion_factory)
     registry.register("roboflow", lambda config: roboflow_factory(config, settings))
 
     def rfdetr_factory(config: BallConfig) -> RFDetrBallDetector:
-        raw = os.environ.get("RFDETR_CHECKPOINT")
-        if not raw:
+        checkpoint = config.weights_path
+        if checkpoint is None:
+            raw = os.environ.get("RFDETR_CHECKPOINT")
+            if raw:
+                checkpoint = Path(raw)
+        if checkpoint is None:
             raise PipelineError(
-                "El backend rfdetr necesita RFDETR_CHECKPOINT con un archivo local."
+                "El backend rfdetr necesita ball.weights_path o RFDETR_CHECKPOINT "
+                "con un checkpoint local Apache-2.0."
             )
-        return RFDetrBallDetector(Path(raw), config)
+        return RFDetrBallDetector(Path(checkpoint), config)
 
     registry.register("rfdetr", rfdetr_factory)
     return registry
@@ -73,12 +81,16 @@ def run_ball(
     indexes = [model.frame_index for model in courts]
     frames = read_frames(Path(meta.path), set(indexes))
     detector = ball_registry(settings).create(config.detector, config)
+    courts_by_frame = {model.frame_index: model for model in courts}
     points: list[BallPoint] = []
     for index in indexes:
         frame = frames.get(index)
         if frame is None:
             points.append(BallPoint(index, None, None, 0.0, False))
             continue
+        setter = getattr(detector, "set_court", None)
+        if callable(setter):
+            setter(courts_by_frame.get(index))
         detected = detector.detect(frame, index)
         points.append(detected[0] if detected else BallPoint(index, None, None, 0.0, False))
     store.clear_stage("ball")

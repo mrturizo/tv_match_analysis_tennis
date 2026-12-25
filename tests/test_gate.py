@@ -64,3 +64,14 @@ def test_gate_rejects_short_point_list() -> None:
     mask = np.zeros((80, 80), dtype=np.uint8)
     result = evaluate_gate((Point2D(0, 0),), mask)
     assert not result.passed
+
+
+def test_gate_rejects_tiny_ad_board_rectangle() -> None:
+    _image, points = render_court()
+    mask = np.full((1080, 1920), 255, dtype=np.uint8)
+    tiny = tuple(Point2D(80.0 + point.x * 0.18, 40.0 + point.y * 0.12) for point in points)
+    result = evaluate_gate(tiny, mask, threshold=0.55, min_span_px=40)
+    assert not result.passed
+    model = assemble_court_model(tiny, mask, 0, CourtConfig())
+    assert model.valid is False
+    assert model.homography is None

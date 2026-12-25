@@ -17,6 +17,11 @@ def test_speed_is_distance_over_time_and_drops_absurd_samples() -> None:
         speeds_for_report(False, [(0.0, 0.0, 0.0), (0.1, 2.0, 0.0)], max_kmh=250, max_gap_s=0.5)
         is None
     )
+    jitter = [(0.0, 0.0, 0.0), (0.1, 1.5, 0.0), (0.2, 3.0, 0.0), (0.3, 4.4, 0.0)]
+    assert speeds_for_report(True, jitter, max_kmh=250, max_gap_s=0.5, bounce_count=0) == []
+    published = speeds_for_report(True, jitter, max_kmh=250, max_gap_s=0.5, bounce_count=1)
+    assert published
+    assert all(speed > 0 for speed in published)
 
 
 def test_invalid_court_report_has_no_speeds() -> None:

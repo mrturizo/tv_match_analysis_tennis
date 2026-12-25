@@ -1,1 +1,1 @@
-"""Pelota: placeholder local, API de Roboflow Inference o RF-DETR opcional."""
+"""Pelota: movimiento sin pesos, placeholder, Roboflow Inference o RF-DETR local."""

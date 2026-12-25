@@ -135,6 +135,8 @@ def doctor_cmd() -> None:
     _report_optional("yt_dlp", "yt-dlp")
     _report_optional("mediapipe", "mediapipe")
     _report_optional("gradio", "gradio")
+    _report_optional("rfdetr", "rfdetr")
+    _report_optional("torchvision", "torchvision")
     if torch_installed():
         typer.echo("torch: instalado")
         typer.echo(f"cuda: {'si' if cuda_available() else 'no'}")

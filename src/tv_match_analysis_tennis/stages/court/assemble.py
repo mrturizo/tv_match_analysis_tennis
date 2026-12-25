@@ -8,13 +8,18 @@ import numpy as np
 from tv_match_analysis_tennis.config import CourtConfig
 from tv_match_analysis_tennis.core.artifacts import ArtifactStore
 from tv_match_analysis_tennis.core.geometry import POINT_NAMES, world_points_array
-from tv_match_analysis_tennis.core.homography import estimate_homography, homography_to_tuple
+from tv_match_analysis_tennis.core.homography import (
+    estimate_homography,
+    homography_to_tuple,
+    project_points,
+)
 from tv_match_analysis_tennis.core.types import CourtModel, Point2D, Segment
 from tv_match_analysis_tennis.stages.court.gate import evaluate_gate
 from tv_match_analysis_tennis.stages.court.opencv_lines import (
     court_detector_registry,
     white_line_mask,
 )
+from tv_match_analysis_tennis.stages.court.protocol import CourtDetector
 from tv_match_analysis_tennis.stages.ingest.file import load_video_meta
 from tv_match_analysis_tennis.stages.shots.detect import load_segments
 from tv_match_analysis_tennis.video_io import read_frames
@@ -26,6 +31,15 @@ def metrics_allowed(model: CourtModel) -> bool:
     """True solo cuando hay homografía publicada."""
 
     return model.valid and model.homography is not None
+
+
+def _line_mask(detector: CourtDetector, frame: np.ndarray) -> np.ndarray:
+    """Usa la máscara del backend si la tiene; si no, la de píxeles blancos."""
+
+    mask_fn = getattr(detector, "line_mask", None)
+    if callable(mask_fn):
+        return np.asarray(mask_fn(frame))
+    return white_line_mask(frame)
 
 
 def assemble_court_model(
@@ -50,7 +64,14 @@ def assemble_court_model(
     src = np.array([[point.x, point.y] for point in points], dtype=np.float64)
     try:
         homography = estimate_homography(src, world_points_array())
-    except ValueError:
+        inverse = np.linalg.inv(homography)
+        reprojected = project_points(inverse, world_points_array())
+    except (ValueError, np.linalg.LinAlgError):
+        return CourtModel(tuple(points), POINT_NAMES, None, False, gate.line_support, frame_index)
+    errors = np.hypot(reprojected[:, 0] - src[:, 0], reprojected[:, 1] - src[:, 1])
+    if float(np.mean(errors)) > config.max_reprojection_px:
+        return CourtModel(tuple(points), POINT_NAMES, None, False, gate.line_support, frame_index)
+    if gate.line_support < config.min_line_support:
         return CourtModel(tuple(points), POINT_NAMES, None, False, gate.line_support, frame_index)
     return CourtModel(
         tuple(points),
@@ -128,7 +149,7 @@ def run_court(store: ArtifactStore, config: CourtConfig, *, fmt: str) -> list[Co
             models.append(CourtModel((), POINT_NAMES, None, False, 0.0, index))
             continue
         points = detector.detect(frame)
-        model = assemble_court_model(points, white_line_mask(frame), index, config)
+        model = assemble_court_model(points, _line_mask(detector, frame), index, config)
         models.append(model)
         LOGGER.info(
             "court frame=%s valid=%s support=%.3f",

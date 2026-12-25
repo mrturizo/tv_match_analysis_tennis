@@ -5,7 +5,14 @@ from pathlib import Path
 
 import pytest
 
-from tv_match_analysis_tennis.config import CourtConfig, RunConfig, Settings, ShotsConfig
+from tv_match_analysis_tennis.config import (
+    BallConfig,
+    CourtConfig,
+    PlayersConfig,
+    RunConfig,
+    Settings,
+    ShotsConfig,
+)
 from tv_match_analysis_tennis.pipeline import run_pipeline
 from tv_match_analysis_tennis.smoke import run_smoke
 from tv_match_analysis_tennis.synthetic import render_clip_frames, write_clip
@@ -48,7 +55,9 @@ def test_resume_from_report_reuses_run(tmp_path: Path) -> None:
     settings = Settings(_env_file=None)
     config = RunConfig(
         runs_dir=tmp_path / "runs",
-        court=CourtConfig(sample_every=1),
+        court=CourtConfig(detector="placeholder", sample_every=1),
+        players=PlayersConfig(detector="placeholder"),
+        ball=BallConfig(detector="placeholder"),
         shots=ShotsConfig(cut_max_s=0.05, scene_threshold=60),
     )
     root = run_pipeline(config, settings, str(clip))
@@ -73,7 +82,9 @@ def test_longer_clip_still_calibrates(tmp_path: Path) -> None:
     root = run_pipeline(
         RunConfig(
             runs_dir=tmp_path / "runs",
-            court=CourtConfig(sample_every=1),
+            court=CourtConfig(detector="placeholder", sample_every=1),
+            players=PlayersConfig(detector="placeholder"),
+            ball=BallConfig(detector="placeholder"),
             shots=ShotsConfig(cut_max_s=0.05, scene_threshold=60),
         ),
         Settings(_env_file=None),

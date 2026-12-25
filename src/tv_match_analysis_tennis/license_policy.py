@@ -13,6 +13,8 @@ BANNED_DISTRIBUTIONS = frozenset(
         "yolov8",
         "yolo11",
         "yolo-v8",
+        "rfdetr-plus",
+        "rfdetr_plus",
     }
 )
 
@@ -23,6 +25,7 @@ _LESSER_PHRASE = re.compile(
 )
 _AGPL = re.compile(r"\bagpl[^\s,;/]*|affero", re.IGNORECASE)
 _GPL = re.compile(r"\bgpl[^\s,;/]*|general public license", re.IGNORECASE)
+_PML = re.compile(r"\bpml\b|platform model license", re.IGNORECASE)
 
 
 def license_headline(name: str) -> str:
@@ -40,7 +43,7 @@ def license_headline(name: str) -> str:
 
 
 def is_forbidden_license(name: str) -> bool:
-    """True si el texto de licencia es GPL o AGPL y no es solo LGPL."""
+    """True si el texto de licencia es GPL, AGPL o PML y no es solo LGPL."""
 
     text = license_headline(name)
     if not text or text.upper() in {"UNKNOWN", "NONE", "NOASSERTION"}:
@@ -48,6 +51,8 @@ def is_forbidden_license(name: str) -> bool:
     stripped = _LGPL_TOKEN.sub(" ", text)
     stripped = _LESSER_PHRASE.sub(" ", stripped)
     if _AGPL.search(stripped):
+        return True
+    if _PML.search(stripped):
         return True
     return _GPL.search(stripped) is not None
 
