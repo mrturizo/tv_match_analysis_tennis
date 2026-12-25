@@ -4,11 +4,21 @@ import { bounceFromWorld, summarizeBounces } from "./metrics.js";
 import { detectInflections } from "./bounces.js";
 import { decodeDetections } from "./postprocess.js";
 import { preprocessImageData } from "./preprocess.js";
-import { selectBestBallTrack } from "./spare-ball.js";
+import { keepTopCandidates, selectBestBallTrack } from "./spare-ball.js";
 import { projectPoint } from "./homography.js";
 import { runBallModel } from "./onnx-runtime.js";
 
-function waitSeek(video, timeS) {
+function mediaDuration(video, durationS) {
+  if (Number.isFinite(durationS) && durationS > 0) {
+    return durationS;
+  }
+  if (Number.isFinite(video.duration) && video.duration > 0) {
+    return video.duration;
+  }
+  return 0;
+}
+
+function waitSeek(video, timeS, durationS) {
   return new Promise((resolve, reject) => {
     const onSeeked = () => {
       video.removeEventListener("seeked", onSeeked);
@@ -20,14 +30,26 @@ function waitSeek(video, timeS) {
       video.removeEventListener("error", onError);
       reject(new Error("No se pudo leer el cuadro del video."));
     };
+    const duration = mediaDuration(video, durationS);
+    const limit = duration > 0 ? duration - 0.001 : timeS;
+    const target = Math.min(timeS, Math.max(0, limit));
+    if (
+      Math.abs((video.currentTime || 0) - target) < 1e-3 &&
+      video.readyState >= 2 &&
+      !video.seeking
+    ) {
+      resolve();
+      return;
+    }
     video.addEventListener("seeked", onSeeked);
     video.addEventListener("error", onError);
-    video.currentTime = Math.min(timeS, Math.max(0, video.duration - 0.001));
+    video.currentTime = target;
   });
 }
 
 export async function analyzeVideo({
   video,
+  durationS,
   runtime,
   sampleFps,
   threshold,
@@ -36,7 +58,7 @@ export async function analyzeVideo({
   onProgress,
   shouldCancel,
 }) {
-  const duration = video.duration;
+  const duration = mediaDuration(video, durationS);
   const width = video.videoWidth;
   const height = video.videoHeight;
   const step = 1 / sampleFps;
@@ -59,13 +81,13 @@ export async function analyzeVideo({
     if (shouldCancel?.()) {
       throw new Error("cancelled");
     }
-    await waitSeek(video, times[index]);
+    await waitSeek(video, times[index], duration);
     ctx.drawImage(video, 0, 0, width, height);
     const imageData = ctx.getImageData(0, 0, width, height);
     const input = preprocessImageData(imageData);
     const outputs = await runBallModel(runtime, input);
     const detections = decodeDetections(outputs.dets, outputs.labels, width, height, threshold);
-    frameDetections.push(detections);
+    frameDetections.push(keepTopCandidates(detections));
     if (onProgress) {
       onProgress((index + 1) / times.length, index + 1, times.length);
     }

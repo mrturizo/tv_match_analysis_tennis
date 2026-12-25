@@ -174,12 +174,12 @@ Los umbrales viven en `configs/default.yaml` y en `BouncesConfig`. Por defecto e
 
 `docs/` es una aplicación 100 % cliente, lista para GitHub Pages cuando Martín lo apruebe. No hay backend. Al abrir `docs/index.html` arranca un **modo demo** con un rally sintético: homografía de TV, trayectoria, piques, margen en centímetros y profundidad. Así se ven la mini-cancha 2D, la tabla y los controles aunque todavía no haya modelo ni video.
 
-Para analizar un clip real hace falta `rfdetr_nano_tennis_ball_fp16.onnx` (Apache-2.0, un solo archivo, ~62 MB). **No se versiona en git.** El navegador lo carga de dos maneras:
+Para analizar un clip real hace falta `rfdetr_nano_tennis_ball_fp16.onnx` (Apache-2.0, un solo archivo, ~62 MB). **No se versiona en git.** El clip entra con **Cargar clip MP4/WebM** o con **Capturar pestaña**: `getDisplayMedia` + `MediaRecorder`, sin dependencias externas, tope de 20 s, y el WebM resultante se carga en el mismo reproductor. El modelo se abre de dos maneras:
 
 1. Una URL configurable. El valor por defecto apunta al asset de un Release: `https://github.com/mrturizo/tv_match_analysis_tennis/releases/latest/download/rfdetr_nano_tennis_ball_fp16.onnx`. El archivo se guarda en Cache API / IndexedDB.
 2. Un selector de archivo `.onnx` local, para probar sin publicar el Release.
 
-Contrato ONNX (`onnxruntime-web`, WebGPU con respaldo WASM): entrada `input` `float32` `[1, 3, 640, 640]`; RGB estirado a 640×640, `[0, 1]`, normalizado con media ImageNet `[0.485, 0.456, 0.406]` y desvío `[0.229, 0.224, 0.225]`; salidas `dets` `[1, 300, 4]` (`cx, cy, w, h` en `[0, 1]`) y `labels` `[1, 300, 2]` (confianza = sigmoide del canal 0). Umbral por defecto `0.30`. El filtro de pelota quieta descarta detecciones estáticas y las que caen fuera del margen de cancha.
+Contrato ONNX (`onnxruntime-web`, WebGPU con respaldo WASM): entrada `input` `float32` `[1, 3, 640, 640]`; RGB estirado a 640×640, `[0, 1]`, normalizado con media ImageNet `[0.485, 0.456, 0.406]` y desvío `[0.229, 0.224, 0.225]`; salidas `dets` `[1, 300, 4]` (`cx, cy, w, h` en `[0, 1]`) y `labels` `[1, 300, 2]` (confianza = sigmoide del canal 0). Umbral por defecto `0.30`. Por cuadro se guardan los mejores candidatos por encima del umbral; el filtro de pelota quieta descarta primero las detecciones estáticas y las que caen fuera del margen de cancha, y recién entonces se elige la de mayor puntaje. Al saltar a un pique o mover la barra de tiempo, el lienzo espera el evento `seeked` del `<video>` para redibujar el cuadro.
 
 Cuando Martín apruebe publicar:
 

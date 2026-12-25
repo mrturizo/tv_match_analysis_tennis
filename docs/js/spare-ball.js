@@ -13,6 +13,19 @@ export const DEFAULT_SPARE = {
   courtMarginM: 1.2,
 };
 
+export const DEFAULT_TOP_CANDIDATES = 5;
+
+export function keepTopCandidates(detections, limit = DEFAULT_TOP_CANDIDATES) {
+  if (!Array.isArray(detections) || !detections.length) {
+    return [];
+  }
+  const cap = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : DEFAULT_TOP_CANDIDATES;
+  return detections
+    .slice()
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+    .slice(0, cap);
+}
+
 export function outsideCourtMargin(xPx, yPx, imageToWorld, marginM = DEFAULT_SPARE.courtMarginM) {
   if (!imageToWorld) {
     return false;
@@ -113,7 +126,9 @@ export function filterSpareBalls(frameDetections, options = {}) {
 }
 
 export function selectBestBallTrack(frameDetections, options = {}) {
-  const filtered = filterSpareBalls(frameDetections, options);
+  const topK = options.topK ?? DEFAULT_TOP_CANDIDATES;
+  const candidates = frameDetections.map((detections) => keepTopCandidates(detections, topK));
+  const filtered = filterSpareBalls(candidates, options);
   return filtered.map((detections, frameIndex) => {
     if (!detections.length) {
       return {

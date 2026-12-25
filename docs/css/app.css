@@ -146,6 +146,18 @@ button.primary {
   border-color: #2f8a5b;
 }
 
+button.recording {
+  background: #6b1f1f;
+  border-color: #8a2f2f;
+}
+
+.capture-timer {
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  min-width: 5.5rem;
+}
+
 button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
