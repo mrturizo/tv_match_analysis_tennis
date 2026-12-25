@@ -14,6 +14,14 @@ import {
   drawTrail,
 } from "./draw.js";
 import { analysisPayload, downloadText, toCsv } from "./export.js";
+import {
+  CAPTURE_MAX_DURATION_MS,
+  blobToCaptureFile,
+  captureErrorMessage,
+  createTabCaptureSession,
+  finiteMediaDuration,
+  formatCaptureClock,
+} from "./tab-capture.js";
 
 const els = {
   video: document.getElementById("video"),
@@ -22,6 +30,8 @@ const els = {
   minimap: document.getElementById("minimap"),
   demoBtn: document.getElementById("demo-btn"),
   videoInput: document.getElementById("video-input"),
+  captureBtn: document.getElementById("capture-btn"),
+  captureTimer: document.getElementById("capture-timer"),
   playBtn: document.getElementById("play-btn"),
   seek: document.getElementById("seek"),
   timeLabel: document.getElementById("time-label"),
@@ -62,6 +72,9 @@ const state = {
   backend: "demo",
   cancel: false,
   objectUrl: null,
+  videoHasFrame: false,
+  captureSession: null,
+  captureEpoch: 0,
 };
 
 function setStatus(text) {
@@ -77,9 +90,34 @@ function formatTime(seconds) {
 
 function duration() {
   if (state.mode === "video") {
-    return els.video.duration || 0;
+    return finiteMediaDuration(els.video.duration, state.rally?.durationS ?? 0);
   }
   return state.rally?.durationS ?? 0;
+}
+
+function waitForVideoEvent(eventName) {
+  return new Promise((resolve) => {
+    els.video.addEventListener(eventName, resolve, { once: true });
+  });
+}
+
+async function ensureFiniteDuration() {
+  const known = finiteMediaDuration(els.video.duration, 0);
+  if (known > 0) {
+    return known;
+  }
+  const seeked = waitForVideoEvent("seeked");
+  try {
+    els.video.currentTime = Number.MAX_SAFE_INTEGER;
+  } catch {
+    return finiteMediaDuration(els.video.duration, els.video.currentTime || 0);
+  }
+  await Promise.race([seeked, new Promise((resolve) => setTimeout(resolve, 1500))]);
+  const probed = finiteMediaDuration(els.video.duration, els.video.currentTime || 0);
+  const back = waitForVideoEvent("seeked");
+  els.video.currentTime = 0;
+  await Promise.race([back, new Promise((resolve) => setTimeout(resolve, 1500))]);
+  return probed;
 }
 
 function currentTrajectory() {
@@ -107,13 +145,23 @@ function resizeStage() {
   els.overlay.height = height;
 }
 
+function videoFrameIsDrawable() {
+  return (
+    els.video.readyState >= 2 &&
+    !els.video.seeking &&
+    els.video.videoWidth > 0 &&
+    els.video.videoHeight > 0
+  );
+}
+
 function drawStage() {
   const ctx = els.stage.getContext("2d");
   if (state.mode === "demo" && state.rally) {
     drawDemoFrame(ctx, state.rally, state.timeS);
-  } else if (state.mode === "video" && els.video.readyState >= 2) {
+  } else if (state.mode === "video" && videoFrameIsDrawable()) {
     ctx.drawImage(els.video, 0, 0, els.stage.width, els.stage.height);
-  } else {
+    state.videoHasFrame = true;
+  } else if (!(state.mode === "video" && state.videoHasFrame)) {
     ctx.fillStyle = "#122016";
     ctx.fillRect(0, 0, els.stage.width, els.stage.height);
   }
@@ -196,7 +244,7 @@ function renderTable() {
     .map((bounce, index) => {
       const call = bounce.inBounds ? "IN" : "OUT";
       const callClass = bounce.inBounds ? "in" : "out";
-      return `<tr data-index="${index}">
+      return `<tr data-index="${index}" data-time="${bounce.timeS ?? 0}">
         <td>${index + 1}</td>
         <td>${formatTime(bounce.timeS ?? 0)}</td>
         <td class="${callClass}">${call}</td>
@@ -222,6 +270,8 @@ function renderAll() {
 
 function startDemo() {
   stopPlayback();
+  state.captureEpoch += 1;
+  stopCaptureIfNeeded();
   if (state.objectUrl) {
     URL.revokeObjectURL(state.objectUrl);
     state.objectUrl = null;
@@ -231,6 +281,7 @@ function startDemo() {
   state.mode = "demo";
   state.rally = buildDemoRally();
   state.timeS = 0;
+  state.videoHasFrame = false;
   state.backend = "demo";
   els.backendBadge.textContent = "Demo";
   els.backendBadge.dataset.backend = "demo";
@@ -294,8 +345,34 @@ function togglePlay() {
 
 function seekTo(timeS) {
   state.timeS = Math.min(Math.max(timeS, 0), duration() || 0);
+  els.seek.value = String(state.timeS);
+  els.timeLabel.textContent = `${formatTime(state.timeS)} / ${formatTime(duration())}`;
   if (state.mode === "video") {
-    els.video.currentTime = state.timeS;
+    const target = state.timeS;
+    const alreadyThere =
+      Math.abs((els.video.currentTime || 0) - target) < 1e-3 && videoFrameIsDrawable();
+    if (alreadyThere) {
+      renderAll();
+      return;
+    }
+    els.video.currentTime = target;
+    renderMinimap();
+    renderCards();
+    renderTable();
+    return;
+  }
+  renderAll();
+}
+
+function redrawAfterVideoFrame() {
+  if (state.mode !== "video") {
+    return;
+  }
+  state.timeS = els.video.currentTime || 0;
+  if (els.video.videoWidth && els.video.videoHeight) {
+    if (els.stage.width !== els.video.videoWidth || els.stage.height !== els.video.videoHeight) {
+      resizeStage();
+    }
   }
   renderAll();
 }
@@ -333,13 +410,18 @@ function grabFrameImageData() {
   return ctx.getImageData(0, 0, canvas.width, canvas.height);
 }
 
-async function onVideoChosen(file) {
+async function onVideoChosen(file, statusText, options = {}) {
   stopPlayback();
+  if (!options.fromCapture) {
+    state.captureEpoch += 1;
+    stopCaptureIfNeeded();
+  }
   if (state.objectUrl) {
     URL.revokeObjectURL(state.objectUrl);
   }
   state.objectUrl = URL.createObjectURL(file);
   state.mode = "video";
+  state.videoHasFrame = false;
   state.rally = {
     mode: "video",
     fps: 30,
@@ -359,7 +441,10 @@ async function onVideoChosen(file) {
     }
     els.video.addEventListener("loadedmetadata", resolve, { once: true });
   });
-  state.rally.durationS = els.video.duration;
+  if (els.video.readyState < 2) {
+    await waitForVideoEvent("loadeddata");
+  }
+  state.rally.durationS = await ensureFiniteDuration();
   state.rally.width = els.video.videoWidth;
   state.rally.height = els.video.videoHeight;
   state.rally.fps = 30;
@@ -367,7 +452,69 @@ async function onVideoChosen(file) {
   resizeStage();
   applyHomography(defaultTvCorners(els.stage.width, els.stage.height));
   renderAll();
-  setStatus("Clip cargado. Ajusta las 4 esquinas de dobles y aplica la cancha.");
+  setStatus(statusText ?? "Clip cargado. Ajusta las 4 esquinas de dobles y aplica la cancha.");
+}
+
+function setCaptureUi(recording, elapsedMs = 0) {
+  if (recording) {
+    els.captureBtn.textContent = "Detener captura";
+    els.captureBtn.classList.add("recording");
+    els.captureTimer.hidden = false;
+    els.captureTimer.textContent = formatCaptureClock(elapsedMs, CAPTURE_MAX_DURATION_MS);
+    return;
+  }
+  els.captureBtn.textContent = "Capturar pestaña";
+  els.captureBtn.classList.remove("recording");
+  els.captureTimer.hidden = true;
+  els.captureTimer.textContent = "";
+}
+
+function stopCaptureIfNeeded() {
+  if (state.captureSession?.isRecording()) {
+    state.captureSession.stop();
+  }
+}
+
+async function toggleTabCapture() {
+  if (state.captureSession?.isRecording()) {
+    await state.captureSession.stop();
+    return;
+  }
+  if (state.captureSession) {
+    return;
+  }
+  const epoch = state.captureEpoch;
+  const session = createTabCaptureSession({
+    maxDurationMs: CAPTURE_MAX_DURATION_MS,
+    onTick: (elapsedMs) => setCaptureUi(true, elapsedMs),
+    onStart: () => {
+      setCaptureUi(true, 0);
+      setStatus("Capturando la pestaña. Pulsa Detener captura o espera el tope de 20 s.");
+    },
+  });
+  state.captureSession = session;
+  setStatus("Elige la pestaña del partido. La captura se detiene sola a los 20 s.");
+  try {
+    const result = await session.start();
+    setCaptureUi(false);
+    state.captureSession = null;
+    if (!result || epoch !== state.captureEpoch) {
+      return;
+    }
+    const file = blobToCaptureFile(result.blob, result.mimeType);
+    const limitNote = result.reason === "limit" ? " Llegué al tope de 20 s." : "";
+    await onVideoChosen(
+      file,
+      `Captura lista.${limitNote} Ajusta las 4 esquinas de dobles y aplica la cancha.`,
+      { fromCapture: true },
+    );
+  } catch (error) {
+    setCaptureUi(false);
+    state.captureSession = null;
+    if (epoch === state.captureEpoch) {
+      setStatus(captureErrorMessage(error));
+    }
+  }
 }
 
 async function loadModel(file) {
@@ -413,6 +560,7 @@ async function runAnalysis() {
   try {
     const result = await analyzeVideo({
       video: els.video,
+      durationS: duration(),
       runtime: state.runtime,
       sampleFps: Number(els.sampleFps.value),
       threshold: Number(els.threshold.value),
@@ -446,6 +594,9 @@ function bind() {
     if (file) {
       onVideoChosen(file).catch((error) => setStatus(String(error)));
     }
+  });
+  els.captureBtn.addEventListener("click", () => {
+    toggleTabCapture().catch((error) => setStatus(captureErrorMessage(error)));
   });
   els.playBtn.addEventListener("click", togglePlay);
   els.seek.addEventListener("input", () => seekTo(Number(els.seek.value)));
@@ -498,9 +649,10 @@ function bind() {
     if (!row) {
       return;
     }
-    const bounce = state.rally.bounces[Number(row.dataset.index)];
-    if (bounce) {
-      seekTo(bounce.timeS ?? 0);
+    const bounce = state.rally?.bounces?.[Number(row.dataset.index)];
+    const timeS = bounce?.timeS ?? Number(row.dataset.time);
+    if (Number.isFinite(timeS)) {
+      seekTo(timeS);
     }
   });
   els.overlay.addEventListener("pointerdown", (event) => {
@@ -529,6 +681,8 @@ function bind() {
       state.timeS = els.video.currentTime;
     }
   });
+  els.video.addEventListener("seeked", redrawAfterVideoFrame);
+  els.video.addEventListener("loadeddata", redrawAfterVideoFrame);
 }
 
 function boot() {
